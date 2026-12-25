@@ -1,0 +1,86 @@
+FONT SFNS.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=1 cid=0 bold=0 italic=0
+family System Font
+style Regular
+psname .SFNS-Regular
+metrics upem=2048 asc=1980 desc=-432 height=2412 ul_pos=-370 ul_thick=120
+bbox -1322 -564 5050 1960
+glyphs 2954
+os2 version=4 weight=400 fstype=0 fssel=64 panose=00000000000000000000 ur=e10002ff,5201ecff,04008020,00000000 cpr=6000019f,00000000
+fstype 0
+table head 54 c38b36f6
+table hhea 36 fbab6d57
+table maxp 32 47a35c8a
+table OS/2 96 8490fe09
+table name 50512 a8c3dbfe
+table cmap 22086 0d76b7ae
+table post 40103 f37d2424
+table GSUB 10696 3914cdf6
+table hmtx 11814 bc31b59d
+table loca 11820 916cea6e
+table glyf 202335 7f19f3a2
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 4 current=3
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=0 eid=4 enc=unic
+charmap 2 pid=3 eid=1 enc=unic
+charmap 3 pid=3 eid=10 enc=unic
+select unic ok now=3
+select symb fail now=3
+select armn fail now=3
+select ADOB fail now=3
+select ADBE fail now=3
+select ADBC fail now=3
+select lat1 fail now=3
+select sjis fail now=3
+select gb?? fail now=3
+select big5 fail now=3
+select wans fail now=3
+select joha fail now=3
+select lat2 fail now=3
+select none fail now=3
+cmap 0 set=ok
+lookup 51f171c6
+first 32 3
+enum 1603 5471ad09
+cmap 1 set=ok
+lookup 23b0db00
+first 32 3
+enum 1686 5e0c4037
+cmap 2 set=ok
+lookup 51f171c6
+first 32 3
+enum 1603 5471ad09
+cmap 3 set=ok
+lookup 23b0db00
+first 32 3
+enum 1686 5e0c4037
+names 2954 c6722fe5
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 19
+nprobe [a] 588
+nprobe [Aacute] 21
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=2954 errs=0 metrics=16d02d4a full=28cdcb11
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=296 full=20a0953f
+styled skew=0 level=70 vertical=0
+styled_all count=296 full=7a9498dd
+styled skew=-21 level=106 vertical=0
+styled_all count=296 full=b4460cc3
+styled skew=-58 level=14 vertical=1
+styled_all count=296 full=46433061
+styled skew=0 level=7 vertical=0
+styled_all count=296 full=8d831706

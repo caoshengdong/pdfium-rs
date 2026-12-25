@@ -1,0 +1,17 @@
+[package]
+name = "pdfium-rs-fpdfdoc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's document level (core/fpdfdoc): outline, destinations, links, page labels, annotations, forms."
+
+[lib]
+name = "fpdfdoc"
+
+[dependencies]
+fxcrt = { workspace = true }
+parser = { workspace = true }
+
+[lints]
+workspace = true

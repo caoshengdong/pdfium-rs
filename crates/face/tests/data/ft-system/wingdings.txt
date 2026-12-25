@@ -1,0 +1,76 @@
+FONT Wingdings.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Wingdings
+style Regular
+psname Wingdings-Regular
+metrics upem=2048 asc=1841 desc=-432 height=2273 ul_pos=-250 ul_thick=100
+bbox 0 -432 2783 1841
+glyphs 226
+os2 version=1 weight=400 fstype=8 fssel=64 panose=05000000000000000000 ur=00000000,00000000,00000000,00000000 cpr=80000000,00000000
+fstype 8
+table head 54 edca22f2
+table hhea 36 bd631217
+table maxp 32 83999fa5
+table OS/2 86 8422e096
+table name 6826 ba8df6d8
+table cmap 768 45b07f8e
+table post 2692 dc680a83
+table GSUB none
+table hmtx 904 3b85fd86
+table loca 454 702e4f86
+table glyf 52534 7720c9db
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 2 current=-1
+charmap 0 pid=1 eid=0 enc=armn
+charmap 1 pid=3 eid=0 enc=symb
+select unic fail now=-1
+select symb ok now=1
+select armn ok now=0
+select ADOB fail now=0
+select ADBE fail now=0
+select ADBC fail now=0
+select lat1 fail now=0
+select sjis fail now=0
+select gb?? fail now=0
+select big5 fail now=0
+select wans fail now=0
+select joha fail now=0
+select lat2 fail now=0
+select none fail now=0
+cmap 0 set=ok
+lookup 240ce5ec
+first 0 1
+enum 228 48ac9f2e
+cmap 1 set=ok
+lookup d297cfa3
+first 61472 3
+enum 223 6eecb900
+names 226 e697f72d
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 0
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=226 errs=0 metrics=ac2416a0 full=056ef63b
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=226 full=bfda14b2
+styled skew=0 level=70 vertical=0
+styled_all count=226 full=abfb333f
+styled skew=-21 level=106 vertical=0
+styled_all count=226 full=0cf21cdd
+styled skew=-58 level=14 vertical=1
+styled_all count=226 full=b442376e
+styled skew=0 level=7 vertical=0
+styled_all count=226 full=c4f1f8f9

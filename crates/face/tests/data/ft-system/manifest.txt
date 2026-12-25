@@ -1,0 +1,18 @@
+# FreeType 2.15.0
+# key	face index	size	FNV-1a of the file	path
+arial	0	773236	bea9174b	/System/Library/Fonts/Supplemental/Arial.ttf
+times-new-roman	0	824920	8cd7abe3	/System/Library/Fonts/Supplemental/Times New Roman.ttf
+courier-new	0	684624	923daa0b	/System/Library/Fonts/Supplemental/Courier New.ttf
+wingdings	0	86384	50c0ddca	/System/Library/Fonts/Supplemental/Wingdings.ttf
+symbol	0	78196	84b27666	/System/Library/Fonts/Symbol.ttf
+zapfino	0	399180	5b6802eb	/System/Library/Fonts/Supplemental/Zapfino.ttf
+helvetica-ttc-1	1	2338064	bc833ddf	/System/Library/Fonts/Helvetica.ttc
+menlo-ttc-2	2	2134132	f5d6084b	/System/Library/Fonts/Menlo.ttc
+stixgeneral	0	369156	11df94bb	/System/Library/Fonts/Supplemental/STIXGeneral.otf
+noto-javanese	0	86944	cf97ac10	/System/Library/Fonts/Supplemental/NotoSansJavanese-Regular.otf
+lastresort	0	2416	8fb3cbe9	/System/Library/Fonts/LastResort.otf
+hiragino-w3	0	7848412	16cc4af4	/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc
+stheiti-light-1	1	55775164	dc303938	/System/Library/Fonts/STHeiti Light.ttc
+sfns	0	7872432	24de578b	/System/Library/Fonts/SFNS.ttf
+skia	0	489556	ab989990	/System/Library/Fonts/Supplemental/Skia.ttf
+sfindia-ttc-0	0	2269684	574e9356	/System/Library/Fonts/SFIndia.ttc

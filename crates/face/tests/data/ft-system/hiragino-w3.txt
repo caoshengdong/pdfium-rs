@@ -1,0 +1,78 @@
+FONT ヒラギノ角ゴシック W3.ttc index=0
+open ok
+faces 4
+format CFF
+flags scalable=1 sfnt=1 fixed=0 names=0 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Hiragino Sans
+style W3
+psname HiraginoSans-W3
+metrics upem=1000 asc=880 desc=-120 height=1500 ul_pos=-100 ul_thick=50
+bbox -386 -373 1232 1266
+glyphs 20339
+os2 version=2 weight=300 fstype=8 fssel=64 panose=020b0300000000000000 ur=e00002ff,7ae7ffff,00000012,00000000 cpr=0002000d,00000000
+fstype 8
+table head 54 5748af92
+table hhea 36 cc2a7d46
+table maxp 6 0399fa97
+table OS/2 96 78b382ae
+table name 2676 470eb01e
+table cmap 192684 03a48905
+table post 32 a5537aa2
+table GSUB 199058 543946a1
+table hmtx 81334 54ccaf44
+table loca none
+table glyf none
+table CFF  6719767 74bbcf4b
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 3 current=2
+charmap 0 pid=0 eid=5 enc=unic
+charmap 1 pid=1 eid=1 enc=none
+charmap 2 pid=3 eid=10 enc=unic
+select unic ok now=2
+select symb fail now=2
+select armn fail now=2
+select ADOB fail now=2
+select ADBE fail now=2
+select ADBC fail now=2
+select lat1 fail now=2
+select sjis fail now=2
+select gb?? fail now=2
+select big5 fail now=2
+select wans fail now=2
+select joha fail now=2
+select lat2 fail now=2
+select none ok now=1
+cmap 0 set=fail
+cmap 1 set=ok
+lookup 7204dc7d
+first 0 1
+enum 8022 ccddbee8
+cmap 2 set=ok
+lookup 47e6aec5
+first 0 1
+enum 13861 b35a188c
+names none
+nprobe [.notdef] 0
+nprobe [space] 0
+nprobe [A] 0
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=20339 errs=0 metrics=d27cf6c2 full=65cff730
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=300 full=1ac6c0ff
+styled skew=0 level=70 vertical=0
+styled_all count=300 full=d22bf7ee
+styled skew=-21 level=106 vertical=0
+styled_all count=300 full=1629136b
+styled skew=-58 level=14 vertical=1
+styled_all count=300 full=872d764c
+styled skew=0 level=7 vertical=0
+styled_all count=300 full=894a51c7

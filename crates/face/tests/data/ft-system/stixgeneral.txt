@@ -1,0 +1,96 @@
+FONT STIXGeneral.otf index=0
+open ok
+faces 1
+format CFF
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=0 italic=0
+family STIXGeneral
+style Regular
+psname STIXGeneral-Regular
+metrics upem=1000 asc=1055 desc=-455 height=1510 ul_pos=-100 ul_thick=50
+bbox -970 -443 2000 1023
+glyphs 3302
+os2 version=2 weight=400 fstype=0 fssel=64 panose=00000000000000000000 ur=a00002ff,4203fdff,02000020,00000000 cpr=a00001ff,dfff0000
+fstype 0
+table head 54 73e3773a
+table hhea 36 c338773d
+table maxp 6 71363857
+table OS/2 96 c9c40970
+table name 10200 3a55afad
+table cmap 4418 e8daf7fb
+table post 32 a5537aa2
+table GSUB 274 c169fff8
+table hmtx 13208 7312e70c
+table loca none
+table glyf none
+table CFF  336120 3f49586e
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 6 current=4
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=0 eid=4 enc=unic
+charmap 2 pid=1 eid=0 enc=armn
+charmap 3 pid=3 eid=1 enc=unic
+charmap 4 pid=3 eid=10 enc=unic
+charmap 5 pid=7 eid=0 enc=ADOB
+select unic ok now=4
+select symb fail now=4
+select armn ok now=2
+select ADOB ok now=5
+select ADBE fail now=5
+select ADBC fail now=5
+select lat1 fail now=5
+select sjis fail now=5
+select gb?? fail now=5
+select big5 fail now=5
+select wans fail now=5
+select joha fail now=5
+select lat2 fail now=5
+select none fail now=5
+cmap 0 set=ok
+lookup def945b5
+first 32 1
+enum 2306 05b746f4
+cmap 1 set=ok
+lookup cbf79375
+first 32 1
+enum 3300 61a5b40b
+cmap 2 set=ok
+lookup 331f3a34
+first 0 1
+enum 223 b435825c
+cmap 3 set=ok
+lookup def945b5
+first 32 1
+enum 2306 05b746f4
+cmap 4 set=ok
+lookup cbf79375
+first 32 1
+enum 3300 61a5b40b
+cmap 5 set=ok
+lookup 363740c1
+first 32 1
+enum 149 b6632d81
+names 3302 cfb47453
+nprobe [.notdef] 0
+nprobe [space] 1
+nprobe [A] 34
+nprobe [a] 66
+nprobe [Aacute] 129
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=3302 errs=0 metrics=b4378772 full=3c285762
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=276 full=e319ab80
+styled skew=0 level=70 vertical=0
+styled_all count=276 full=75645295
+styled skew=-21 level=106 vertical=0
+styled_all count=276 full=ff590304
+styled skew=-58 level=14 vertical=1
+styled_all count=276 full=b5b7cbb3
+styled skew=0 level=7 vertical=0
+styled_all count=276 full=b5daa699

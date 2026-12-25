@@ -1,0 +1,81 @@
+FONT STHeiti Light.ttc index=1
+open ok
+faces 2
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=0 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Heiti SC
+style Light
+psname STHeitiSC-Light
+metrics upem=1000 asc=860 desc=-140 height=1030 ul_pos=-143 ul_thick=20
+bbox -595 -290 1182 1226
+glyphs 52268
+os2 version=2 weight=300 fstype=0 fssel=64 panose=02000000000000000000 ur=8000002f,0800004a,00000000,00000000 cpr=203e0000,00000000
+fstype 0
+table head 54 e8472d06
+table hhea 36 12dff043
+table maxp 32 2d4caab6
+table OS/2 96 fb789905
+table name 1572 fe881e36
+table cmap 291454 118b306f
+table post 32 68ed300a
+table GSUB none
+table hmtx 208962 4c7b51e6
+table loca 209076 3480a919
+table glyf 53226168 ba58341f
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 3 current=0
+charmap 0 pid=0 eid=4 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+charmap 2 pid=1 eid=25 enc=none
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none ok now=2
+cmap 0 set=ok
+lookup 530e9c06
+first 0 1
+enum 37708 07433bd7
+cmap 1 set=ok
+lookup 2e4965ec
+first 0 1
+enum 199 781ba7e9
+cmap 2 set=ok
+lookup 4e87b60d
+first 0 1
+enum 7572 fc7322f2
+names none
+nprobe [.notdef] 0
+nprobe [space] 0
+nprobe [A] 0
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=52268 errs=0 metrics=bfc268c9 full=4d0c781e
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=299 full=fa00f878
+styled skew=0 level=70 vertical=0
+styled_all count=299 full=b0683be5
+styled skew=-21 level=106 vertical=0
+styled_all count=299 full=e6b922d7
+styled skew=-58 level=14 vertical=1
+styled_all count=299 full=afb81e4d
+styled skew=0 level=7 vertical=0
+styled_all count=299 full=3779e354

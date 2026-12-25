@@ -1,0 +1,76 @@
+FONT SFIndia.ttc index=0
+open ok
+faces 9
+format CFF
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=1 cid=0 bold=0 italic=0
+family .SF Bangla
+style Regular
+psname .SFBangla-Regular
+metrics upem=1000 asc=1083 desc=-451 height=1534 ul_pos=-125 ul_thick=50
+bbox -563 -569 1473 1092
+glyphs 637
+os2 version=4 weight=400 fstype=4 fssel=192 panose=00000000000000000000 ur=80018001,00002000,00000000,00000000 cpr=00000001,00000000
+fstype 4
+table head 54 bb560174
+table hhea 36 05abef92
+table maxp 6 f630f988
+table OS/2 96 8e954a26
+table name 1614 f93c828a
+table cmap 308 0902b8a0
+table post 9457 75c30660
+table GSUB 5036 9343fe51
+table hmtx 2548 6ae55763
+table loca none
+table glyf none
+table CFF  none
+table CFF2 285142 8ff60f3f
+table kern none
+table zzzz none
+charmaps 2 current=1
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=3 eid=1 enc=unic
+select unic ok now=1
+select symb fail now=1
+select armn fail now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup f0faab25
+first 32 1
+enum 101 b8dd7caa
+cmap 1 set=ok
+lookup f0faab25
+first 32 1
+enum 101 b8dd7caa
+names 637 bafeedce
+nprobe [.notdef] 0
+nprobe [space] 0
+nprobe [A] 0
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=637 errs=0 metrics=11ffc450 full=636c6daf
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=213 full=6b96fe7d
+styled skew=0 level=70 vertical=0
+styled_all count=213 full=4a398203
+styled skew=-21 level=106 vertical=0
+styled_all count=213 full=eaa3f321
+styled skew=-58 level=14 vertical=1
+styled_all count=213 full=d80a7c11
+styled skew=0 level=7 vertical=0
+styled_all count=213 full=431249f7

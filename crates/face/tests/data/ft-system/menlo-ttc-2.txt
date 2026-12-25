@@ -1,0 +1,76 @@
+FONT Menlo.ttc index=2
+open ok
+faces 4
+format TrueType
+flags scalable=1 sfnt=1 fixed=1 names=1 tricky=0 mm=0 cid=0 bold=0 italic=1
+family Menlo
+style Italic
+psname Menlo-Italic
+metrics upem=2048 asc=1901 desc=-483 height=2384 ul_pos=-175 ul_thick=90
+bbox -862 -767 1528 2105
+glyphs 2490
+os2 version=3 weight=400 fstype=0 fssel=1 panose=020b06090303040b0204 ur=e60002ff,500079fb,00000020,00000000 cpr=6000019f,dfd70000
+fstype 0
+table head 54 3225237a
+table hhea 36 cef2884a
+table maxp 32 1fcd58f8
+table OS/2 96 3ed8d695
+table name 1000 a28df99e
+table cmap 1990 7092c80a
+table post 23254 94cf2000
+table GSUB none
+table hmtx 9960 62f2dc07
+table loca 9964 650fe9d7
+table glyf 269084 86fa598c
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 2 current=0
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup 11c39351
+first 32 3
+enum 2461 ecb1c9c8
+cmap 1 set=ok
+lookup f0111188
+first 32 3
+enum 221 9951ec9f
+names 2490 6a81a6b8
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 36
+nprobe [a] 68
+nprobe [Aacute] 131
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 755
+nprobe [] 0
+g_all count=2490 errs=0 metrics=14e3fe21 full=31ab8ee4
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=277 full=7e130a07
+styled skew=0 level=70 vertical=0
+styled_all count=277 full=b4bd047a
+styled skew=-21 level=106 vertical=0
+styled_all count=277 full=a96fbd14
+styled skew=-58 level=14 vertical=1
+styled_all count=277 full=7dbada73
+styled skew=0 level=7 vertical=0
+styled_all count=277 full=bc37ce1b

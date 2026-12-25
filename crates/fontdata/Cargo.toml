@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-fontdata"
+version.workspace = true
+edition.workspace = true
+license = "BSD-3-Clause AND Apache-2.0 AND FTL"
+repository.workspace = true
+description = "The fonts and glyph names PDFium embeds (core/fxge/fontdata, core/fxge/freetype)."
+
+[lib]
+name = "fontdata"
+
+[dependencies]
+
+[lints]
+workspace = true

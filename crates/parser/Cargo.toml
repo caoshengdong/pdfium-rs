@@ -1,0 +1,18 @@
+[package]
+name = "pdfium-rs-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's parser (core/fpdfapi/parser): objects, syntax, cross references, encryption, filters."
+
+[lib]
+name = "fpdf_parser"
+
+[dependencies]
+fxcrt = { workspace = true }
+fdrm = { workspace = true }
+fxcodec = { workspace = true }
+
+[lints]
+workspace = true

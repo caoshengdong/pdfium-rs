@@ -1,0 +1,81 @@
+FONT Courier New.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=1 names=1 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Courier New
+style Regular
+psname CourierNewPSMT
+metrics upem=2048 asc=1705 desc=-615 height=2320 ul_pos=-519 ul_thick=84
+bbox -249 -1392 1275 2091
+glyphs 3151
+os2 version=2 weight=400 fstype=8 fssel=64 panose=02070309020205020404 ur=e0002aff,c0007843,00000009,00000000 cpr=400001ff,ffff0000
+fstype 8
+table head 54 9bcea05d
+table hhea 36 4e234466
+table maxp 32 62a8660d
+table OS/2 96 c9c52ecc
+table name 2695 88cb47a4
+table cmap 8606 13704d98
+table post 31984 7a47f070
+table GSUB 5078 5eaada9d
+table hmtx 6308 e1c25824
+table loca 12608 f88197da
+table glyf 579434 c4870288
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 3 current=2
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+charmap 2 pid=3 eid=1 enc=unic
+select unic ok now=2
+select symb fail now=2
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup f5dfa642
+first 32 3
+enum 2762 723fc23c
+cmap 1 set=ok
+lookup ffe0292a
+first 0 1
+enum 225 2a4609d4
+cmap 2 set=ok
+lookup f5dfa642
+first 32 3
+enum 2762 723fc23c
+names 3151 bd242ae1
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 36
+nprobe [a] 68
+nprobe [Aacute] 200
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 302
+nprobe [] 0
+g_all count=3151 errs=0 metrics=ebc9232c full=0aed36e2
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=287 full=ecad9210
+styled skew=0 level=70 vertical=0
+styled_all count=287 full=7ba15b0e
+styled skew=-21 level=106 vertical=0
+styled_all count=287 full=144ec1d4
+styled skew=-58 level=14 vertical=1
+styled_all count=287 full=ef97ee2b
+styled skew=0 level=7 vertical=0
+styled_all count=287 full=2a6bbc39

@@ -1,0 +1,20 @@
+[package]
+name = "pdfium-rs-font"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's PDF fonts (core/fpdfapi/font)."
+
+[lib]
+name = "fpdf_font"
+
+[dependencies]
+fxcrt = { workspace = true }
+fxge = { workspace = true }
+cmaps = { workspace = true }
+fontdata = { workspace = true }
+parser = { workspace = true }
+
+[lints]
+workspace = true

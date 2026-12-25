@@ -1,0 +1,23 @@
+[package]
+name = "pdfium-rs-face"
+version.workspace = true
+edition.workspace = true
+license = "BSD-3-Clause AND Apache-2.0 AND FTL"
+repository.workspace = true
+description = "Font files for pdfium-rs: what PDFium asks of FreeType (core/fxge/cfx_face), answered in Rust."
+
+[lib]
+name = "face"
+
+[dependencies]
+fxcrt = { workspace = true }
+
+[dev-dependencies]
+fontdata = { workspace = true }
+# A second reader of sfnt fonts for tests/second_opinion.rs. Not for the
+# library: its CFF2 interpreter panics on damaged charstrings, and it does
+# not give FreeType's answers where a font leaves room for more than one.
+ttf-parser = { workspace = true }
+
+[lints]
+workspace = true

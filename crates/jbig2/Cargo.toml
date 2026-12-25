@@ -1,0 +1,17 @@
+[package]
+name = "pdfium-rs-jbig2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's JBIG2 decoder (core/fxcodec/jbig2)."
+
+[lib]
+name = "jbig2"
+
+[dependencies]
+fxcrt = { workspace = true }
+fxcodec = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-agg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Anti-Grain Geometry 2.3 as PDFium carries it (third_party/agg23)."
+
+[lib]
+name = "agg"
+
+[dependencies]
+
+[lints]
+workspace = true

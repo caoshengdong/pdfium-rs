@@ -1,0 +1,5 @@
+# FNV-1a 64 of red, green, blue of AdobeCmykToStandardRgb for every
+# c, m, y, k from 0 to 255 in steps of <step> (and 255), in order.
+# <step> <digest>
+5 2be437c7e52b59a2
+1 f15be5ae4d1dd462

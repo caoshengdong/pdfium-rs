@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-fxcrt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's base library (core/fxcrt): coordinates, strings, numbers, Unicode data."
+
+[lib]
+name = "fxcrt"
+
+[dependencies]
+
+[lints]
+workspace = true

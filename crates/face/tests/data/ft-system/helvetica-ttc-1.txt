@@ -1,0 +1,116 @@
+FONT Helvetica.ttc index=1
+open ok
+faces 6
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=1 italic=0
+family Helvetica
+style Bold
+psname Helvetica-Bold
+metrics upem=2048 asc=1577 desc=-471 height=2048 ul_pos=-205 ul_thick=101
+bbox -2084 -985 2810 1971
+glyphs 2252
+os2 version=4 weight=700 fstype=0 fssel=32 panose=00000000000000000000 ur=e00002ff,5200785b,00000000,00000000 cpr=2000019f,4f010000
+fstype 0
+table head 54 fb0602ff
+table hhea 36 0799c975
+table maxp 32 7aa2066f
+table OS/2 96 ae8ba4ed
+table name 2044 07b4f74b
+table cmap 8040 eace7930
+table post 26242 e94d3d35
+table GSUB none
+table hmtx 9008 d662dfad
+table loca 9012 715150ca
+table glyf 329328 985e0ba4
+table CFF  none
+table CFF2 none
+table kern 632 13cd1ee3
+table zzzz none
+charmaps 10 current=0
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+charmap 2 pid=1 eid=0 enc=armn
+charmap 3 pid=1 eid=0 enc=armn
+charmap 4 pid=1 eid=0 enc=armn
+charmap 5 pid=1 eid=0 enc=armn
+charmap 6 pid=1 eid=0 enc=armn
+charmap 7 pid=1 eid=0 enc=armn
+charmap 8 pid=1 eid=7 enc=none
+charmap 9 pid=1 eid=29 enc=none
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none ok now=8
+cmap 0 set=ok
+lookup f6cf4a6a
+first 0 1
+enum 2067 b30cdc51
+cmap 1 set=ok
+lookup e3c24e64
+first 0 1
+enum 228 91df9c96
+cmap 2 set=ok
+lookup c4b9d561
+first 0 1
+enum 228 baab196e
+cmap 3 set=ok
+lookup 1c39e9e4
+first 0 1
+enum 228 ecd7b01f
+cmap 4 set=ok
+lookup 7d81a32f
+first 0 1
+enum 227 96cc9c21
+cmap 5 set=ok
+lookup a2dcc729
+first 0 1
+enum 229 51877e47
+cmap 6 set=ok
+lookup 1c39e9e4
+first 0 1
+enum 228 ecd7b01f
+cmap 7 set=ok
+lookup de467fe4
+first 0 1
+enum 229 0eb15a56
+cmap 8 set=ok
+lookup 4e46a128
+first 0 1
+enum 228 eadb9692
+cmap 9 set=ok
+lookup 49f4b330
+first 0 1
+enum 229 0fb94454
+names 2252 0b52fd00
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 36
+nprobe [a] 68
+nprobe [Aacute] 201
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 1114
+nprobe [] 0
+g_all count=2252 errs=0 metrics=943b9537 full=0dda03dc
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=282 full=6da2df79
+styled skew=0 level=70 vertical=0
+styled_all count=282 full=9f1222ce
+styled skew=-21 level=106 vertical=0
+styled_all count=282 full=24571df2
+styled skew=-58 level=14 vertical=1
+styled_all count=282 full=22af78ec
+styled skew=0 level=7 vertical=0
+styled_all count=282 full=d5484604

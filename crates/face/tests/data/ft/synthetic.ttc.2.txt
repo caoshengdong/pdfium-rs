@@ -1,0 +1,2 @@
+FONT synthetic.ttc index=2
+open fail

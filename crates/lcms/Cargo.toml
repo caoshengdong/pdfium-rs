@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-lcms"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+repository.workspace = true
+description = "The colour transforms of Little CMS 2.19 as PDFium carries it (third_party/lcms)."
+
+[lib]
+name = "lcms"
+
+[dependencies]
+
+[lints]
+workspace = true

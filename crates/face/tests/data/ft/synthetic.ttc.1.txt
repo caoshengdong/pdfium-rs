@@ -1,0 +1,138 @@
+FONT synthetic.ttc index=1
+open ok
+faces 2
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=1 italic=0
+family Face Test Two
+style Bold
+psname FaceTestTwo-Bold
+metrics upem=1000 asc=800 desc=-200 height=1090 ul_pos=-100 ul_thick=50
+bbox -200 -100 730 1050
+glyphs 5
+os2 version=1 weight=700 fstype=8 fssel=32 panose=020b0604020202020204 ur=800000af,1000204a,00000008,00000001 cpr=20000093,80000000
+fstype 8
+table head 54 3488c821
+table hhea 36 f667778f
+table maxp 32 f2872def
+table OS/2 86 5956d01f
+table name 108 c06de099
+table cmap 314 e6204667
+table post 53 5e6c91f2
+table GSUB none
+table hmtx 18 736ce0ee
+table loca 12 9b9e69c4
+table glyf 160 73ea8ea1
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 2 current=1
+charmap 0 pid=1 eid=0 enc=armn
+charmap 1 pid=3 eid=1 enc=unic
+select unic ok now=1
+select symb fail now=1
+select armn ok now=0
+select ADOB fail now=0
+select ADBE fail now=0
+select ADBC fail now=0
+select lat1 fail now=0
+select sjis fail now=0
+select gb?? fail now=0
+select big5 fail now=0
+select wans fail now=0
+select joha fail now=0
+select lat2 fail now=0
+select none fail now=0
+cmap 0 set=ok
+lookup 90f9e02d
+l 65 1
+l 66 2
+l 67 3
+first 65 1
+e 65 1
+e 66 2
+e 67 3
+enum 3 608ace6b
+cmap 1 set=ok
+lookup 90f9e02d
+l 65 1
+l 66 2
+l 67 3
+first 65 1
+e 65 1
+e 66 2
+e 67 3
+enum 3 608ace6b
+n 0 .notdef
+ni .notdef 0
+n 1 A
+ni A 1
+n 2 B
+ni B 2
+n 3 comp.alt
+ni comp.alt 3
+n 4 C
+ni C 4
+names 5 38391f8f
+nprobe [.notdef] 0
+nprobe [space] 0
+nprobe [A] 1
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g 0 b49b26dc 0b092f69
+gd 0 adv=500 bx=0 by=0 w=0 h=0 nc=0 np=0 ||
+g 1 32ee0098 21da80e3
+gd 1 adv=600 bx=100 by=700 w=400 h=700 nc=1 np=4 |3|o100,0 o100,700 o500,700 o500,0
+g 2 f96d9f64 dd68f505
+gd 2 adv=520 bx=0 by=600 w=420 h=600 nc=2 np=10 |5 9|q0,300 q0,600 o300,600 q420,600 o420,300 q420,0 q150,200 q150,400 q300,400 q300,200
+g 3 d991c2d8 e6e21ac6
+gd 3 adv=600 bx=100 by=700 w=630 h=800 nc=3 np=14 |3 9 13|o100,0 o100,700 o500,700 o500,0 q520,50 q520,200 o670,200 q730,200 o730,50 q730,-100 q595,0 q595,100 q670,100 q670,0
+g 4 1648ba72 5cb919d3
+gd 4 adv=900 bx=-400 by=725 w=1180 h=825 nc=4 np=18 |3 9 13 17|o150,0 o150,700 o550,700 o550,0 q570,50 q570,200 o720,200 q780,200 o780,50 q780,-100 q645,0 q645,100 q720,100 q720,0 o-50,150 o-400,325 o-400,725 o-50,550
+g_all count=5 errs=0 metrics=b729357e full=9edbf8ae
+mm none
+styled skew=0 level=0 vertical=0
+s 0 06cb0486
+sd 0 nc=0 np=0 ||
+s 1 368aeafc
+s 2 96ada2a8
+s 3 93c436f2
+s 4 c63b6630
+styled_all count=5 full=5909daf6
+styled skew=0 level=70 vertical=0
+s 0 06cb0486
+sd 0 nc=0 np=0 ||
+s 1 bfd06c64
+s 2 e3d6909d
+s 3 6129593b
+s 4 75a5c4e3
+styled_all count=5 full=8f837931
+styled skew=-21 level=106 vertical=0
+s 0 06cb0486
+sd 0 nc=0 np=0 ||
+s 1 27657f1d
+s 2 676f2634
+s 3 0cb8131b
+s 4 5db0fbd9
+styled_all count=5 full=809e75ae
+styled skew=-58 level=14 vertical=1
+s 0 06cb0486
+sd 0 nc=0 np=0 ||
+s 1 46bbad24
+s 2 2f4d3c8e
+s 3 70391f85
+s 4 c53280b3
+styled_all count=5 full=d785977d
+styled skew=0 level=7 vertical=0
+s 0 06cb0486
+sd 0 nc=0 np=0 ||
+s 1 9e0f44d4
+s 2 61bae869
+s 3 a7ec1a63
+s 4 25eaf43f
+styled_all count=5 full=70813a69

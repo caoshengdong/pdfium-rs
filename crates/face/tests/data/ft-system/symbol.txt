@@ -1,0 +1,76 @@
+FONT Symbol.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Symbol
+style Regular
+psname Symbol
+metrics upem=2048 asc=1436 desc=-612 height=2048 ul_pos=-411 ul_thick=143
+bbox -342 -612 2240 1694
+glyphs 200
+os2 version=3 weight=400 fstype=4 fssel=64 panose=00000000000000000000 ur=800000eb,380160ea,14400000,00000000 cpr=00000001,00000000
+fstype 4
+table head 54 d0764266
+table hhea 36 a4f33d67
+table maxp 32 91536d85
+table OS/2 96 2509a6a4
+table name 1776 60b361b3
+table cmap 1176 292dc6c2
+table post 1688 fd1a0549
+table GSUB 366 4a92909e
+table hmtx 800 2d462f0f
+table loca 402 58e6792b
+table glyf 32744 d4d295b2
+table CFF  none
+table CFF2 none
+table kern none
+table zzzz none
+charmaps 2 current=0
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup 20014be3
+first 0 1
+enum 226 d349fb55
+cmap 1 set=ok
+lookup 72c133e2
+first 0 1
+enum 195 7e8ed670
+names 200 8a3c271e
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 0
+nprobe [a] 0
+nprobe [Aacute] 0
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 95
+nprobe [] 0
+g_all count=200 errs=0 metrics=4b75ce50 full=8ecd5714
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=200 full=5d85495b
+styled skew=0 level=70 vertical=0
+styled_all count=200 full=7c1314bc
+styled skew=-21 level=106 vertical=0
+styled_all count=200 full=e33a26c1
+styled skew=-58 level=14 vertical=1
+styled_all count=200 full=2a80a18e
+styled skew=0 level=7 vertical=0
+styled_all count=200 full=4670f6e1

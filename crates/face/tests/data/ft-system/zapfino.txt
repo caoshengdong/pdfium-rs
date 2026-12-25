@@ -1,0 +1,76 @@
+FONT Zapfino.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=0 italic=1
+family Zapfino
+style Regular
+psname Zapfino
+metrics upem=400 asc=750 desc=-601 height=1351 ul_pos=-100 ul_thick=50
+bbox -1467 -1254 2435 1104
+glyphs 1462
+os2 version=2 weight=400 fstype=8 fssel=1 panose=03030300040707070c03 ur=80000067,40000041,00000000,00000000 cpr=20000093,00000000
+fstype 8
+table head 54 37e264d7
+table hhea 36 52c37662
+table maxp 32 68c543d4
+table OS/2 96 06cabde0
+table name 2016 09a53b87
+table cmap 1778 fe6f2ab3
+table post 13766 4767a4ff
+table GSUB none
+table hmtx 5848 2147a313
+table loca 5852 54ae149d
+table glyf 246236 821bdc11
+table CFF  none
+table CFF2 none
+table kern 3936 2087b607
+table zzzz none
+charmaps 2 current=0
+charmap 0 pid=0 eid=1 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup 70bc4a2f
+first 0 1
+enum 426 2e78fe2f
+cmap 1 set=ok
+lookup f28dc175
+first 0 1
+enum 227 8e336d99
+names 1462 b8782844
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 4
+nprobe [a] 504
+nprobe [Aacute] 112
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=1462 errs=0 metrics=6c355df1 full=b6585c7a
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=293 full=e37d5856
+styled skew=0 level=70 vertical=0
+styled_all count=293 full=1d675fa0
+styled skew=-21 level=106 vertical=0
+styled_all count=293 full=8daa03b4
+styled skew=-58 level=14 vertical=1
+styled_all count=293 full=b2c9a44a
+styled skew=0 level=7 vertical=0
+styled_all count=293 full=93c2ba60

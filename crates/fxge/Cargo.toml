@@ -1,0 +1,21 @@
+[package]
+name = "pdfium-rs-fxge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's graphics engine (core/fxge): paths, bitmaps, compositing, fonts, the AGG device."
+
+[lib]
+name = "fxge"
+
+[dependencies]
+fxcrt = { workspace = true }
+agg = { workspace = true }
+fxcodec = { workspace = true }
+fontdata = { workspace = true }
+face = { workspace = true }
+ttf-parser = { workspace = true }
+
+[lints]
+workspace = true

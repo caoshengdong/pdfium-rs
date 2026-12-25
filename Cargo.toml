@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "BSD-3-Clause AND Apache-2.0"
+repository = "https://github.com/caoshengdong/pdfium-rs"
+
+[workspace.dependencies]
+fxcrt = { package = "pdfium-rs-fxcrt", path = "crates/fxcrt" }
+fdrm = { package = "pdfium-rs-fdrm", path = "crates/fdrm" }
+agg = { package = "pdfium-rs-agg", path = "crates/agg" }
+fxcodec = { package = "pdfium-rs-fxcodec", path = "crates/fxcodec" }
+jbig2 = { package = "pdfium-rs-jbig2", path = "crates/jbig2" }
+cmaps = { package = "pdfium-rs-cmaps", path = "crates/cmaps" }
+fontdata = { package = "pdfium-rs-fontdata", path = "crates/fontdata" }
+fxge = { package = "pdfium-rs-fxge", path = "crates/fxge" }
+face = { package = "pdfium-rs-face", path = "crates/face" }
+openjpeg = { package = "pdfium-rs-openjpeg", path = "crates/openjpeg" }
+lcms = { package = "pdfium-rs-lcms", path = "crates/lcms" }
+parser = { package = "pdfium-rs-parser", path = "crates/parser" }
+font = { package = "pdfium-rs-font", path = "crates/font" }
+page = { package = "pdfium-rs-page", path = "crates/page" }
+render = { package = "pdfium-rs-render", path = "crates/render" }
+fpdfdoc = { package = "pdfium-rs-fpdfdoc", path = "crates/fpdfdoc" }
+fpdftext = { package = "pdfium-rs-fpdftext", path = "crates/fpdftext" }
+miniz_oxide = "0.8"
+zune-jpeg = "0.5"
+ttf-parser = "0.25"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+opt-level = 1
+
+[profile.test]
+opt-level = 1

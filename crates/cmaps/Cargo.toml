@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-cmaps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's predefined CMaps (core/fpdfapi/cmaps)."
+
+[lib]
+name = "cmaps"
+
+[dependencies]
+
+[lints]
+workspace = true

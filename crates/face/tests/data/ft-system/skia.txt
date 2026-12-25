@@ -1,0 +1,76 @@
+FONT Skia.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=1 cid=0 bold=0 italic=0
+family Skia
+style Regular
+psname Skia-Regular
+metrics upem=2048 asc=1591 desc=-457 height=2048 ul_pos=0 ul_thick=0
+bbox -1024 -803 2765 1896
+glyphs 591
+os2 version=1 weight=5 fstype=0 fssel=64 panose=020d0502020204020204 ur=00000000,00000000,00000000,00000000 cpr=00000000,00000000
+fstype 0
+table head 54 5a6550f5
+table hhea 36 fa0c5d5c
+table maxp 32 92782e1f
+table OS/2 86 273bb3a6
+table name 26384 b9eb7cd5
+table cmap 1278 f90a561b
+table post 5072 ee333685
+table GSUB none
+table hmtx 2336 ddf18f18
+table loca 1184 445be648
+table glyf 80188 9f8e14a6
+table CFF  none
+table CFF2 none
+table kern 35750 79a63d2f
+table zzzz none
+charmaps 2 current=0
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+select unic ok now=0
+select symb fail now=0
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup 291a717e
+first 0 1
+enum 381 62d7b624
+cmap 1 set=ok
+lookup 12699657
+first 0 1
+enum 229 f35aa099
+names 591 682c6b37
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 65
+nprobe [a] 97
+nprobe [Aacute] 231
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 0
+nprobe [] 0
+g_all count=591 errs=0 metrics=f41ac4dd full=0180f2ec
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=296 full=b718e5d7
+styled skew=0 level=70 vertical=0
+styled_all count=296 full=4d758e4a
+styled skew=-21 level=106 vertical=0
+styled_all count=296 full=6db7c0ba
+styled skew=-58 level=14 vertical=1
+styled_all count=296 full=83c1ea52
+styled skew=0 level=7 vertical=0
+styled_all count=296 full=df196a93

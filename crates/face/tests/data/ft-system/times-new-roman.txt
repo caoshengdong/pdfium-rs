@@ -1,0 +1,81 @@
+FONT Times New Roman.ttf index=0
+open ok
+faces 1
+format TrueType
+flags scalable=1 sfnt=1 fixed=0 names=1 tricky=0 mm=0 cid=0 bold=0 italic=0
+family Times New Roman
+style Regular
+psname TimesNewRomanPSMT
+metrics upem=2048 asc=1825 desc=-443 height=2355 ul_pos=-273 ul_thick=100
+bbox -1164 -628 4096 2062
+glyphs 3380
+os2 version=3 weight=400 fstype=8 fssel=64 panose=02020603050405020304 ur=e0002aef,c0007841,00000009,00000000 cpr=400001ff,ffff0000
+fstype 8
+table head 54 059c12eb
+table hhea 36 bb895af0
+table maxp 32 6845677d
+table OS/2 96 ef936634
+table name 2923 23a74217
+table cmap 8582 9dd1e4dc
+table post 35465 e51b197f
+table GSUB 7000 342b42b4
+table hmtx 13520 981d8ccc
+table loca 13524 8b332b04
+table glyf 594610 b6062df1
+table CFF  none
+table CFF2 none
+table kern 5220 1effa2ee
+table zzzz none
+charmaps 3 current=2
+charmap 0 pid=0 eid=3 enc=unic
+charmap 1 pid=1 eid=0 enc=armn
+charmap 2 pid=3 eid=1 enc=unic
+select unic ok now=2
+select symb fail now=2
+select armn ok now=1
+select ADOB fail now=1
+select ADBE fail now=1
+select ADBC fail now=1
+select lat1 fail now=1
+select sjis fail now=1
+select gb?? fail now=1
+select big5 fail now=1
+select wans fail now=1
+select joha fail now=1
+select lat2 fail now=1
+select none fail now=1
+cmap 0 set=ok
+lookup 6ba2e854
+first 32 3
+enum 2790 12739443
+cmap 1 set=ok
+lookup ffe0292a
+first 0 1
+enum 225 2a4609d4
+cmap 2 set=ok
+lookup 6ba2e854
+first 32 3
+enum 2790 12739443
+names 3380 c6e973b4
+nprobe [.notdef] 0
+nprobe [space] 3
+nprobe [A] 36
+nprobe [a] 68
+nprobe [Aacute] 200
+nprobe [uni0041] 0
+nprobe [nonexistent.glyph] 0
+nprobe [a1] 0
+nprobe [alpha] 302
+nprobe [] 0
+g_all count=3380 errs=0 metrics=3e80473c full=7393c2d8
+mm none
+styled skew=0 level=0 vertical=0
+styled_all count=282 full=292ec83f
+styled skew=0 level=70 vertical=0
+styled_all count=282 full=fe12e5bd
+styled skew=-21 level=106 vertical=0
+styled_all count=282 full=d852e1aa
+styled skew=-58 level=14 vertical=1
+styled_all count=282 full=9b6247a7
+styled skew=0 level=7 vertical=0
+styled_all count=282 full=f5069de2

@@ -1,0 +1,19 @@
+[package]
+name = "pdfium-rs-fxcodec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's codecs (core/fxcodec): Flate, LZW, predictors, run length, CCITT fax, JPEG."
+
+[lib]
+name = "fxcodec"
+
+[dependencies]
+fxcrt = { workspace = true }
+lcms = { workspace = true }
+miniz_oxide = { workspace = true }
+zune-jpeg = { workspace = true }
+
+[lints]
+workspace = true
