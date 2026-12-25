@@ -65,6 +65,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdfium-rs-fpdftext"
+version = "0.1.0"
+dependencies = [
+ "pdfium-rs-font",
+ "pdfium-rs-fxcrt",
+ "pdfium-rs-page",
+ "pdfium-rs-parser",
+]
+
+[[package]]
 name = "pdfium-rs-fxcodec"
 version = "0.1.0"
 dependencies = [

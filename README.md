@@ -6,7 +6,7 @@ A port of [PDFium](https://pdfium.googlesource.com/pdfium/) from C++ to Rust: no
 
 ## Status
 
-Work in progress: it reads PDF files, but **it cannot draw a page or extract text yet**. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
+Work in progress: it reads PDF files, but **it cannot draw a page yet**. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
 
 | Crate | Ports | State |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Work in progress: it reads PDF files, but **it cannot draw a page or extract tex
 | `font` | `core/fpdfapi/font`: encodings, CMaps, the font classes | done; checked with PDFium |
 | `page` | `core/fpdfapi/page`: content streams, page objects, colors, images | done for reading; page objects checked with PDFium |
 | `render` | `core/fpdfapi/render` | in progress, not published yet |
-| `fpdftext` | `core/fpdftext`: text extraction and search | in progress, not published yet |
+| `fpdftext` | `core/fpdftext`: text extraction, search, web links | done; checked with PDFium on its own test files, not on large real documents |
 | `pdfium` | the public face | not started |
 
 Not planned for now: editing and saving, XFA, JavaScript, the Skia backend.

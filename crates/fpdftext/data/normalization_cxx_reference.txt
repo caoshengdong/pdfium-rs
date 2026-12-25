@@ -1,0 +1,6 @@
+kUnicodeDataNormalization 65536 64e29845062f8006
+kUnicodeDataNormalizationMap1 5376 554af65dc0f62f7e
+kUnicodeDataNormalizationMap2 1724 0e7d572d03e3a14d
+kUnicodeDataNormalizationMap3 1164 b5d2218c121e0102
+kUnicodeDataNormalizationMap4 488 7bfa5072dd7b3804
+GetUnicodeNormalization 134968 d83f2f65df3d0795

@@ -1,0 +1,19 @@
+[package]
+name = "pdfium-rs-fpdftext"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's text extraction and search (core/fpdftext)."
+
+[lib]
+name = "fpdftext"
+
+[dependencies]
+fxcrt = { workspace = true }
+parser = { workspace = true }
+font = { workspace = true }
+page = { workspace = true }
+
+[lints]
+workspace = true
