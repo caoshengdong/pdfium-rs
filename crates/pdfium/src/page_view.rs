@@ -126,6 +126,8 @@ impl Page {
 
         // The pixels themselves, not a copy: a page of a large screen has 100 MB.
         let mut pixels = bitmap.borrow_mut().take_buffer()?;
+        // The buffer ends with a few bytes more than the rows have.
+        pixels.truncate(width as usize * height as usize * 4);
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
