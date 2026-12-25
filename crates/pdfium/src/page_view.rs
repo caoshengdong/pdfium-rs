@@ -124,17 +124,13 @@ impl Page {
             _ => return None,
         }
 
-        let bitmap = bitmap.borrow();
-        let (width, row) = (options.width as usize, options.width as usize * 4);
-        let mut pixels = Vec::with_capacity(row * options.height as usize);
-        for y in 0..height {
-            pixels.extend_from_slice(&bitmap.scanline(y)[..row]);
-        }
+        // The pixels themselves, not a copy: a page of a large screen has 100 MB.
+        let mut pixels = bitmap.borrow_mut().take_buffer()?;
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
         Some(Image {
-            width,
+            width: options.width as usize,
             height: options.height as usize,
             pixels,
         })
