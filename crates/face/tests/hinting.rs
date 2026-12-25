@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-//! Glyphs that the instructions of their font fit to the pixel grid.
+//! Glyphs that the instructions of their font, or the hints of a CFF font, fit
+//! to the pixel grid.
 //!
 //! `tests/data/hinted.c` loads them with FreeType, and
 //! `tests/data/make_reference.sh` keeps checksums of what it gives in
@@ -90,7 +91,7 @@ fn hinted_glyphs_agree_with_freetype() {
             panic!("font line: {font}");
         };
         let data: Vec<u8> = if path == "-" {
-            let name = format!("{key}.ttf");
+            let name = if key == "synthetic-cff" { "synthetic.otf".to_owned() } else { format!("{key}.ttf") };
             made.iter().find(|font| font.0 == name).expect("a font made here").1.clone()
         } else if let Ok(data) = std::fs::read(root.join(path)) {
             data
@@ -249,6 +250,35 @@ fn glyphs_do_not_depend_on_each_other() {
         let points = |glyph: Option<Glyph>| glyph.map(|glyph| glyph.outline.points);
         assert_eq!(points(alone), points(after), "{glyph_index}");
     }
+}
+
+/// CFF fonts whose hints are damaged, or anything else of them, give glyphs or
+/// none, and in little time.
+#[test]
+fn damaged_cff_hints() {
+    let font = common::synthetic_opentype();
+    let tables = usize::from(font[5]);
+    let cff = (0..tables).map(|i| &font[12 + 16 * i..28 + 16 * i]).find(|table| &table[..4] == b"CFF ");
+    let number = |at: usize| u32::from_be_bytes(cff.expect("a CFF table")[at..at + 4].try_into().unwrap()) as usize;
+    let (start, len) = (number(8), number(12));
+    let mut random = Random(9);
+    let mut loaded = 0;
+    for _ in 0..150 {
+        let mut damaged = font.clone();
+        for _ in 0..1 + random.below(12) {
+            // Half of them in the first bytes and the Private DICT, which is
+            // near the end or the beginning in all fonts.
+            let at = match random.below(4) {
+                0 => random.below(600),
+                1 => len - 1 - random.below(600),
+                _ => random.below(len),
+            };
+            damaged[start + at] = random.below(256) as u8;
+        }
+        let Some(face) = Face::new(damaged, 0, common::unicode_from_name) else { continue };
+        loaded += load_all(&face, 64, true) + load_all(&face, 9, false);
+    }
+    assert!(loaded > 1000, "{loaded}");
 }
 
 /// Hinting leaves what the other ways of loading a glyph give as it was.

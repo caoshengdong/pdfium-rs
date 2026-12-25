@@ -16,8 +16,9 @@
 #                          there or is another version
 #   hinting.txt            checksums of the glyphs of these and other
 #                          TrueType fonts as their instructions fit them to
-#                          the pixel grid (hinted.c), and of the fonts with
-#                          random instructions the tests make
+#                          the pixel grid (hinted.c), of the fonts with
+#                          random instructions the tests make, and of CFF
+#                          fonts as their hints do it
 #   opened.txt             which damaged copies of these fonts FreeType opens
 #                          (opened.c)
 #
@@ -105,7 +106,7 @@ system sfns               0 "$S/SFNS.ttf"                              # variabl
 system skia               0 "$S/Supplemental/Skia.ttf"                 # variable TrueType (gvar), Apple's first
 system sfindia-ttc-0      0 "$S/SFIndia.ttc"                           # variable OpenType with CFF2 outlines, collection
 
-# Glyphs hinted by the font's instructions.
+# Glyphs hinted by the instructions of the font, or by the hints of a CFF font.
 cc -O1 -o "$work/hinted" "$here/hinted.c" $(pkg-config --cflags --libs freetype2)
 hinting=$here/hinting.txt
 printf '# FreeType %s, interpreter version 40\n# "font", key, face index, size, FNV-1a of the file, path\n' \
@@ -120,6 +121,7 @@ hinted() {
 hinted hinting        0 "$work/hinting.ttf" -
 hinted hinting-tricky 0 "$work/hinting-tricky.ttf" -
 hinted synthetic      0 "$work/synthetic.ttf" -
+hinted synthetic-cff  0 "$work/synthetic.otf" -
 resources=../fxge/tests/resources/fonts
 for name in roboto Ahem; do
   hinted "$name" 0 "$here/../../$resources/$name.ttf" "$resources/$name.ttf"
@@ -140,6 +142,10 @@ hinted monaco          0 "$S/Monaco.ttf"
 hinted helvetica-ttc-1 1 "$S/Helvetica.ttc"
 hinted menlo-ttc-2     2 "$S/Menlo.ttc"
 hinted stheiti-light-1 1 "$S/STHeiti Light.ttc"
+hinted stixgeneral     0 "$S/Supplemental/STIXGeneral.otf"               # OpenType with CFF outlines
+hinted noto-javanese   0 "$S/Supplemental/NotoSansJavanese-Regular.otf"  # OpenType with CFF outlines
+hinted hiragino-w3     0 "$S/ヒラギノ角ゴシック W3.ttc"                     # CID-keyed CFF outlines
+hinted sfindia-ttc-0   0 "$S/SFIndia.ttc"                                # CFF2 outlines
 
 # Damaged fonts: the name, the number of copies, a bit for each and a checksum.
 cc -O1 -o "$work/opened" "$here/opened.c" $(pkg-config --cflags --libs freetype2)

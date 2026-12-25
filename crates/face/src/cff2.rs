@@ -10,8 +10,11 @@
 //! (every axis at its default) is read: `blend` keeps its values and drops
 //! their deltas.
 
-use crate::cff::{FdSelect, Index, ObjectTable, Operand, parse_cff2_dict, subr_bias};
-use crate::charstring::{CharstringSource, GlyphProgramResult, run_charstring};
+use crate::cff::{
+    FdSelect, Index, ObjectTable, Operand, hint_scales, parse_cff2_dict, parse_cff2_private_dict, read_hints, subr_bias,
+};
+use crate::cff_hints::{Blues, HintDict};
+use crate::charstring::{CharstringSource, GlyphProgramResult, Hinting, run_charstring, run_charstring_hinted};
 
 fn be16(d: &[u8], pos: usize) -> Option<u16> {
     let b = d.get(pos..pos.checked_add(2)?)?;
@@ -32,6 +35,7 @@ fn offset(o: &[Operand], i: usize) -> Option<usize> {
 struct SubFont {
     local_subrs: ObjectTable,
     vsindex: u32,
+    hints: HintDict,
 }
 
 /// A CFF2 font. The methods take the bytes of the table it was parsed of.
@@ -79,6 +83,21 @@ impl Cff2Font {
         let charstrings = Index::parse_cff2(d, charstrings_offset)?;
         let num_glyphs = charstrings.count;
 
+        // The variation store: a length, then an item variation store.
+        let mut region_counts = Vec::new();
+        if vstore_offset != 0 {
+            let base = vstore_offset.checked_add(2)?;
+            if be16(d, base)? != 1 {
+                return None;
+            }
+            let data_count = usize::from(be16(d, base + 6)?);
+            for i in 0..data_count {
+                let data = base.checked_add(be32(d, base + 8 + 4 * i)? as usize)?;
+                // The number of items, of deltas in words, and of regions.
+                region_counts.push(be16(d, data.checked_add(4)?)?);
+            }
+        }
+
         let fd_array = Index::parse_cff2(d, fd_array_offset)?;
         if fd_array.count == 0 || fd_array.count > 256 {
             return None;
@@ -97,10 +116,11 @@ impl Cff2Font {
             if size != 0 && start != 0 {
                 let dict = d.get(start..start.checked_add(size)?)?;
                 let mut subrs_offset = 0;
-                parse_cff2_dict(dict, |op, o| match op {
+                sub.hints = HintDict::of_private_dict();
+                parse_cff2_private_dict(dict, &region_counts, |op, o| match op {
                     19 => subrs_offset = offset(o, 0).unwrap_or(0),
                     22 => sub.vsindex = o.first().and_then(|v| u32::try_from(v.num()).ok()).unwrap_or(0),
-                    _ => {}
+                    _ => read_hints(&mut sub.hints, op, o),
                 })?;
                 if subrs_offset != 0 {
                     sub.local_subrs = ObjectTable::new(d, Index::parse_cff2(d, start.checked_add(subrs_offset)?)?);
@@ -112,31 +132,40 @@ impl Cff2Font {
         let fd_select =
             if fd_select_offset != 0 { FdSelect::parse(d, fd_select_offset, num_glyphs)? } else { FdSelect::None };
 
-        // The variation store: a length, then an item variation store.
-        let mut region_counts = Vec::new();
-        if vstore_offset != 0 {
-            let base = vstore_offset.checked_add(2)?;
-            if be16(d, base)? != 1 {
-                return None;
-            }
-            let data_count = usize::from(be16(d, base + 6)?);
-            for i in 0..data_count {
-                let data = base.checked_add(be32(d, base + 8 + 4 * i)? as usize)?;
-                // The number of items, of deltas in words, and of regions.
-                region_counts.push(be16(d, data.checked_add(4)?)?);
-            }
-        }
-
         Some(Cff2Font { num_glyphs, global_subrs, charstrings, subfonts, fd_select, region_counts })
     }
 
-    /// The outline of a glyph in font units, for the font as it is
-    /// designed. The advance is not in the charstring: `advance_x` is 0.
-    pub(crate) fn load_glyph(&self, d: &[u8], glyph: u32) -> Option<GlyphProgramResult> {
+    /// The outline of a glyph for the font as it is designed: in font units,
+    /// or in 26.6 pixels with a `scale` (16.16). The hints are applied if
+    /// there is a scale and `hinted_upem`, the units per em of the face. The
+    /// advance is not in the charstring: `advance_x` is 0.
+    pub(crate) fn load_glyph(
+        &self,
+        d: &[u8],
+        glyph: u32,
+        scale: Option<(i64, i64)>,
+        hinted_upem: Option<u32>,
+    ) -> Option<GlyphProgramResult> {
         let charstring = self.charstrings.get(d, glyph)?;
         let fd = usize::from(self.fd_select.get(d, glyph)).min(self.subfonts.len().checked_sub(1)?);
-        let source = Source { font: self, data: d, sub: self.subfonts.get(fd)? };
-        let mut result = run_charstring(&source, charstring)?;
+        let sub = self.subfonts.get(fd)?;
+        let source = Source { font: self, data: d, sub };
+        let hint_scales = match (scale, hinted_upem) {
+            (Some(scale), Some(units_per_em)) => hint_scales(scale, units_per_em)?,
+            _ => None,
+        };
+        let mut result = match hint_scales {
+            Some((scale_x, scale_y)) => {
+                let blues = Blues::new(&sub.hints, scale_y);
+                run_charstring_hinted(&source, charstring, Some(Hinting { scale_x, blues: &blues }))?
+            }
+            None => run_charstring(&source, charstring)?,
+        };
+        if let Some((x_scale, y_scale)) = scale
+            && hint_scales.is_none()
+        {
+            result.outline.scale(x_scale, y_scale);
+        }
         result.advance_x = 0;
         Some(result)
     }
@@ -222,12 +251,12 @@ mod tests {
         let d = font(&charstring);
         let font = Cff2Font::parse(&d).expect("a CFF2 font");
         assert_eq!(font.num_glyphs, 1);
-        let glyph = font.load_glyph(&d, 0).expect("a glyph");
+        let glyph = font.load_glyph(&d, 0, None, None).expect("a glyph");
         let points: Vec<(i64, i64)> = glyph.outline.points.iter().map(|p| (p.x, p.y)).collect();
         assert_eq!(points, [(100, 200), (150, 200), (150, 260)]);
         assert!(glyph.outline.tags.iter().all(|&t| t == PointTag::On));
         assert_eq!(glyph.outline.contours, [2]);
-        assert!(font.load_glyph(&d, 1).is_none());
+        assert!(font.load_glyph(&d, 1, None, None).is_none());
     }
 
     #[test]
@@ -247,12 +276,12 @@ mod tests {
         ] {
             let d = font(charstring);
             let font = Cff2Font::parse(&d).expect("a CFF2 font");
-            assert!(font.load_glyph(&d, 0).is_none(), "{charstring:?}");
+            assert!(font.load_glyph(&d, 0, None, None).is_none(), "{charstring:?}");
         }
         // `return` and `endchar` do nothing.
         let d = font(&[n(10), n(20), 21, 11, 14, n(30), 6, n(40), 7]);
         let font = Cff2Font::parse(&d).expect("a CFF2 font");
-        let glyph = font.load_glyph(&d, 0).expect("a glyph");
+        let glyph = font.load_glyph(&d, 0, None, None).expect("a glyph");
         let points: Vec<(i64, i64)> = glyph.outline.points.iter().map(|p| (p.x, p.y)).collect();
         assert_eq!(points, [(10, 20), (40, 20), (40, 60)]);
     }
@@ -266,7 +295,7 @@ mod tests {
         for len in 0..d.len() {
             // Cut short: no font, or one whose glyph is cut short.
             if let Some(font) = Cff2Font::parse(&d[..len]) {
-                let _ = font.load_glyph(&d[..len], 0);
+                let _ = font.load_glyph(&d[..len], 0, None, None);
             }
         }
     }

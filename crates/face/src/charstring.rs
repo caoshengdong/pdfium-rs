@@ -7,10 +7,13 @@
 // Type 2 Charstring Format) and #5015 (Type 1 Font Format Supplement, for
 // the multiple master OtherSubrs). It keeps the arithmetic (16.16 values)
 // and the path bookkeeping of the Adobe engine FreeType uses, so that the
-// unhinted outlines come out as FreeType gives them to PDFium.
+// outlines come out as FreeType gives them to PDFium. How the path follows
+// the hint maps comes from FreeType's src/psaux/pshints.c (Copyright
+// 2007-2014 Adobe Systems Incorporated), under the FreeType License.
 
 //! Charstrings: the little programs that draw the glyphs of PostScript fonts.
 
+use crate::cff_hints::{Blues, HintMap, MAX_HINTS, MaskBits, StemHint};
 use crate::fixed::{div_fix32, mul_fix32};
 use crate::outline::{Outline, PointTag, Vector};
 
@@ -88,8 +91,6 @@ const MAX_SUBR: usize = 16;
 const STORAGE_SIZE: usize = 32;
 /// Results kept for unknown OtherSubrs.
 const PS_STORAGE_SIZE: usize = 16;
-/// The most stem hints a hint mask can cover.
-const MAX_HINTS: usize = 96;
 /// The most points of an outline (`FT_OUTLINE_POINTS_MAX`).
 const MAX_POINTS: usize = 0xFFFF;
 /// Operators one glyph may run: nested subroutines can ask for an
@@ -294,7 +295,11 @@ struct Decoder<'a> {
     num_flex_vectors: i32,
     buildchar: Vec<i32>,
     scale_x: i32,
+    /// For heights in an unhinted load.
     scale_y: i32,
+    /// Where the hints of a CFF font move its stems; `None` for an unhinted
+    /// load.
+    blues: Option<&'a Blues>,
     operations: u32,
 }
 
@@ -304,12 +309,17 @@ enum PrevElem {
     Cube { p1: (i32, i32), p2: (i32, i32), p3: (i32, i32) },
 }
 
-/// The hint mask, of which only the bookkeeping is kept: whether one is in
-/// force and whether the path has seen it yet.
+/// The hint mask: whether one is in force, whether the path has seen it yet,
+/// and the stems it has.
 #[derive(Clone, Copy)]
 struct HintMask {
     is_valid: bool,
     is_new: bool,
+    bits: MaskBits,
+}
+
+impl HintMask {
+    const NONE: Self = Self { is_valid: false, is_new: true, bits: [0; MAX_HINTS / 8] };
 }
 
 /// `CF2_GlyphPath` without stem darkening: the path in the space of the
@@ -326,12 +336,22 @@ struct GlyphPath {
     elem_is_queued: bool,
     prev_elem: PrevElem,
     hint_map_valid: bool,
+    /// The horizontal stems, and the maps they give; of use only in a hinted
+    /// load. The first map is the one the subpath started with.
+    h_stems: Vec<StemHint>,
+    initial_hint_map: Option<HintMap>,
+    first_hint_map: HintMap,
+    hint_map: HintMap,
+    /// How far up the accent of `seac` is moved.
+    hint_origin_y: i32,
     /// Type 1 fonts go on without hints where Type 2 fonts fail.
     is_t1: bool,
 }
 
 impl GlyphPath {
-    fn new(is_t1: bool) -> Self {
+    fn new(d: &Decoder, is_t1: bool, hint_origin_y: i32) -> Self {
+        // Until there is a map, a uniform scale.
+        let no_map = d.blues.map_or_else(HintMap::default, HintMap::empty);
         Self {
             start: (0, 0),
             current_cs: (0, 0),
@@ -343,19 +363,25 @@ impl GlyphPath {
             elem_is_queued: false,
             prev_elem: PrevElem::Line { p1: (0, 0) },
             hint_map_valid: false,
+            h_stems: Vec::new(),
+            initial_hint_map: None,
+            first_hint_map: no_map.clone(),
+            hint_map: no_map,
+            hint_origin_y,
             is_t1,
         }
     }
 
-    /// `cf2_glyphpath_hintPoint` for an unhinted glyph: a uniform scale.
-    fn hint_point(d: &Decoder, p: (i32, i32)) -> (i32, i32) {
-        (mul_fix32(d.scale_x, p.0), mul_fix32(p.1, d.scale_y))
+    /// `cf2_glyphpath_hintPoint`: a uniform scale, except that a hinted
+    /// glyph has its heights from `map`.
+    fn hint_point(d: &Decoder, map: &HintMap, p: (i32, i32)) -> (i32, i32) {
+        let y = if d.blues.is_some() { map.map(p.1) } else { mul_fix32(p.1, d.scale_y) };
+        (mul_fix32(d.scale_x, p.0), y)
     }
 
-    /// `cf2_hintmap_build`, of which only this is left without hinting: a
-    /// glyph without a hint mask uses all its stems, and there is a limit to
-    /// how many a mask can cover.
-    fn build_hint_map(&mut self, mask: &mut HintMask, stem_count: usize) -> Result<()> {
+    /// `cf2_hintmap_build`: a glyph without a hint mask uses all its stems,
+    /// and there is a limit to how many a mask can cover.
+    fn build_hint_map(&mut self, d: &Decoder, mask: &mut HintMask, stem_count: usize) -> Result<()> {
         if !mask.is_valid {
             if stem_count > MAX_HINTS {
                 if self.is_t1 {
@@ -365,10 +391,25 @@ impl GlyphPath {
                 return Err(CharstringError);
             }
             mask.is_valid = true;
+            mask.bits = [0xFF; MAX_HINTS / 8];
+        }
+        if let Some(blues) = d.blues {
+            let initial =
+                self.initial_hint_map.get_or_insert_with(|| HintMap::initial(blues, &self.h_stems, self.hint_origin_y));
+            self.hint_map.build(blues, mask.bits, &mut self.h_stems, self.hint_origin_y, initial);
         }
         self.hint_map_valid = true;
         mask.is_new = false;
         Ok(())
+    }
+
+    /// What `cntrmask` does: a map that is not used, but that places its
+    /// stems before those of the hint masks.
+    fn place_counters(&mut self, d: &Decoder, bits: MaskBits) {
+        if let Some(blues) = d.blues {
+            let initial = self.initial_hint_map.get_or_insert_with(|| HintMap::initial(blues, &self.h_stems, 0));
+            HintMap::default().build(blues, bits, &mut self.h_stems, 0, initial);
+        }
     }
 
     fn move_to(&mut self, d: &mut Decoder, mask: &mut HintMask, stems: usize, x: i32, y: i32) -> Result<()> {
@@ -381,7 +422,10 @@ impl GlyphPath {
 
         // Ensure there is a valid map with the current mask.
         if !self.hint_map_valid || mask.is_new {
-            self.build_hint_map(mask, stems)?;
+            self.build_hint_map(d, mask, stems)?;
+        }
+        if d.blues.is_some() {
+            self.first_hint_map.clone_from(&self.hint_map);
         }
         Ok(())
     }
@@ -393,20 +437,22 @@ impl GlyphPath {
             let s = self.start;
             self.move_to(d, mask, stems, s.0, s.1)?;
         }
-        let pt1 = Self::hint_point(d, start);
+        let pt1 = Self::hint_point(d, &self.hint_map, start);
         d.builder.move_to();
         self.current_ds = pt1;
         self.offset_start0 = start;
         Ok(())
     }
 
-    fn push_prev_elem(&mut self, d: &mut Decoder, next_p0: (i32, i32), _close: bool) -> Result<()> {
+    fn push_prev_elem(&mut self, d: &mut Decoder, next_p0: (i32, i32), close: bool) -> Result<()> {
         // Without stem darkening the previous element always joins the next
         // one, so there is no intersection to compute.
         let pt0 = self.current_ds;
+        // The end of a subpath is where its start was put.
+        let line_map = if close { &self.first_hint_map } else { &self.hint_map };
         match self.prev_elem {
             PrevElem::Line { p1 } => {
-                let pt1 = Self::hint_point(d, p1);
+                let pt1 = Self::hint_point(d, line_map, p1);
                 // Output only non-zero length lines.
                 if pt0 != pt1 {
                     d.builder.line_to(pt0, pt1)?;
@@ -414,9 +460,9 @@ impl GlyphPath {
                 }
             }
             PrevElem::Cube { p1, p2, p3 } => {
-                let pt1 = Self::hint_point(d, p1);
-                let pt2 = Self::hint_point(d, p2);
-                let pt3 = Self::hint_point(d, p3);
+                let pt1 = Self::hint_point(d, &self.hint_map, p1);
+                let pt2 = Self::hint_point(d, &self.hint_map, p2);
+                let pt3 = Self::hint_point(d, &self.hint_map, p3);
                 d.builder.cube_to(pt0, pt1, pt2, pt3)?;
                 self.current_ds = pt3;
             }
@@ -424,7 +470,7 @@ impl GlyphPath {
 
         // Insert a connecting line between the end of the previous element
         // and the start of the current one.
-        let pt1 = Self::hint_point(d, next_p0);
+        let pt1 = Self::hint_point(d, line_map, next_p0);
         if pt1 != self.current_ds {
             d.builder.line_to(self.current_ds, pt1)?;
             self.current_ds = pt1;
@@ -460,9 +506,10 @@ impl GlyphPath {
         self.elem_is_queued = true;
         self.prev_elem = PrevElem::Line { p1 };
 
-        // Update the current map.
-        if new_hint_map {
-            self.build_hint_map(mask, stems)?;
+        // Update the current map, unless the missing move of the first subpath
+        // just did.
+        if new_hint_map && mask.is_new {
+            self.build_hint_map(d, mask, stems)?;
         }
 
         self.current_cs = (x, y);
@@ -495,7 +542,7 @@ impl GlyphPath {
         self.prev_elem = PrevElem::Cube { p1, p2, p3 };
 
         if mask.is_new {
-            self.build_hint_map(mask, stems)?;
+            self.build_hint_map(d, mask, stems)?;
         }
 
         self.current_cs = p3;
@@ -607,9 +654,15 @@ impl Frame<'_> {
     }
 }
 
-/// `cf2_doStems`: takes pairs of stem edges off the stack. Only their number
-/// matters here; the width in front of them is the caller's business.
-fn do_stems(stack: &mut Stack, stem_count: &mut usize, source_width: Option<(&mut i32, i32)>) {
+/// `cf2_doStems`: takes pairs of stem edges off the stack, which go to
+/// `h_stems` if the glyph is hinted and they are horizontal. Otherwise only
+/// their number matters.
+fn do_stems(
+    stack: &mut Stack,
+    stem_count: &mut usize,
+    source_width: Option<(&mut i32, i32)>,
+    h_stems: Option<&mut Vec<StemHint>>,
+) {
     let count = stack.count();
     let has_width_arg = count & 1 == 1;
     if let Some((width, nominal)) = source_width
@@ -617,6 +670,16 @@ fn do_stems(stack: &mut Stack, stem_count: &mut usize, source_width: Option<(&mu
         && let Ok(w) = stack.get_real(0)
     {
         *width = w.wrapping_add(nominal);
+    }
+    if let Some(h_stems) = h_stems {
+        let mut position = 0i32;
+        let mut next = |i| {
+            position = position.wrapping_add(stack.get_real(i).unwrap_or(0));
+            position
+        };
+        // A glyph with more stems than a mask can cover is not drawn.
+        let room = (MAX_HINTS + 1).saturating_sub(h_stems.len());
+        h_stems.extend((usize::from(has_width_arg)..count).step_by(2).take(room).map(|i| StemHint::new(next(i), next(i + 1))));
     }
     *stem_count += count / 2;
     stack.clear();
@@ -705,8 +768,8 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
     frames.push(Frame { data: charstring, pos: 0 });
 
     let mut cur = (cur_x, cur_y);
-    let mut path = GlyphPath::new(is_t1);
-    let mut mask = HintMask { is_valid: false, is_new: true };
+    let mut path = GlyphPath::new(d, is_t1, cur_y);
+    let mut mask = HintMask::NONE;
     let mut stem_count = 0usize;
 
     // A CFF2 charstring has no width: the advance is in `hmtx`.
@@ -792,7 +855,9 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                 // Type 1 font.
                 if is_t1 || !mask.is_valid {
                     let w = if is_t1 || have_width { None } else { Some((&mut width, nominal_width_x)) };
-                    do_stems(&mut stack, &mut stem_count, w);
+                    let is_horizontal = op1 == CMD_HSTEMHM || op1 == CMD_HSTEM;
+                    let h_stems = Some(&mut path.h_stems).filter(|_| d.blues.is_some() && is_horizontal);
+                    do_stems(&mut stack, &mut stem_count, w, h_stems);
                     have_width = true;
                 }
                 stack.clear();
@@ -931,11 +996,14 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                         stack.clear();
                     }
                     ESC_DOTSECTION => stack.clear(),
+                    // Not known in a CFF font, and left out.
+                    ESC_VSTEM3 | ESC_HSTEM3 | ESC_SEAC | ESC_SBW | ESC_CALLOTHERSUBR | ESC_POP | ESC_SETCURRENTPT
+                        if !is_t1 =>
+                    {
+                        stack.clear();
+                    }
 
                     ESC_VSTEM3 | ESC_HSTEM3 => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         // Three stems; nothing of them is needed unhinted.
                         stem_count += 3;
                         have_width = true;
@@ -958,9 +1026,6 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
 
                     ESC_SEAC => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         let achar = stack.pop_int()?;
                         let bchar = stack.pop_int()?;
                         let ady = stack.pop_fixed()?;
@@ -998,9 +1063,6 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
 
                     ESC_SBW => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         let adv_y = stack.pop_fixed()?;
                         let adv_x = stack.pop_fixed()?;
                         let lsb_y = stack.pop_fixed()?;
@@ -1061,9 +1123,6 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
 
                     ESC_CALLOTHERSUBR => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         let subr_no = stack.pop_int()?;
                         let arg_cnt = stack.pop_int()?;
 
@@ -1141,7 +1200,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                                     // initial hint map is ready: all are
                                     // needed for it.
                                     stem_count = 0;
-                                    mask = HintMask { is_valid: false, is_new: true };
+                                    mask = HintMask::NONE;
                                 }
                                 known_othersubr_result_cnt = 1;
                             }
@@ -1297,9 +1356,6 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
 
                     ESC_POP => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         if known_othersubr_result_cnt > 0 {
                             // The operands are on the stack already.
                             known_othersubr_result_cnt -= 1;
@@ -1400,9 +1456,6 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
 
                     ESC_SETCURRENTPT => {
-                        if !is_t1 {
-                            return Err(CharstringError);
-                        }
                         if initial_map_ready {
                             cur.1 = stack.pop_fixed()?;
                             cur.0 = stack.pop_fixed()?;
@@ -1436,7 +1489,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     path.move_to(d, &mut mask, stem_count, cur.0, cur.1)?;
                     initial_map_ready = true;
                     stem_count = 0;
-                    mask = HintMask { is_valid: false, is_new: true };
+                    mask = HintMask::NONE;
                     // Some charstrings use endchar from a final subroutine
                     // call without returning.
                     frames.truncate(1);
@@ -1479,7 +1532,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                 if !(stack.count() > 1 && mask.is_valid) {
                     // Operands on the stack are an implied vstemhm.
                     let w = if is_t1 || have_width { None } else { Some((&mut width, nominal_width_x)) };
-                    do_stems(&mut stack, &mut stem_count, w);
+                    do_stems(&mut stack, &mut stem_count, w, None);
                     have_width = true;
 
                     // The mask bytes follow the operator: one bit a stem.
@@ -1488,9 +1541,12 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
                     let byte_count = stem_count.div_ceil(8);
                     let top = frames.last_mut().ok_or(CharstringError)?;
-                    top.pos = (top.pos + byte_count).min(top.data.len());
+                    let mut bits = [0; MAX_HINTS / 8];
+                    bits[..byte_count].fill_with(|| top.read_byte());
                     if op1 == CMD_HINTMASK {
-                        mask = HintMask { is_valid: true, is_new: true };
+                        mask = HintMask { is_valid: true, is_new: true, bits };
+                    } else {
+                        path.place_counters(d, bits);
                     }
                 }
                 stack.clear();
@@ -1670,10 +1726,29 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
     }
 }
 
+/// The hints of a CFF font at a size. `scale_x` is 26.6 pixels in a unit of
+/// the charstring, 16.16, divided by 64; `blues` has the same for heights.
+#[derive(Clone, Copy)]
+pub(crate) struct Hinting<'a> {
+    pub scale_x: i32,
+    pub blues: &'a Blues,
+}
+
 /// Runs the charstring of a glyph and gives its outline and advance, as the
 /// Adobe engine does for an unhinted, unscaled load. `None` where FreeType
 /// reports an error.
 pub(crate) fn run_charstring(source: &dyn CharstringSource, charstring: &[u8]) -> Option<GlyphProgramResult> {
+    run_charstring_hinted(source, charstring, None)
+}
+
+/// [`run_charstring`] with hints: then the outline is in 26.6 pixels. The
+/// advance stays in units of the charstring. Hints of Type 1 fonts are not
+/// supported.
+pub(crate) fn run_charstring_hinted(
+    source: &dyn CharstringSource,
+    charstring: &[u8],
+    hinting: Option<Hinting>,
+) -> Option<GlyphProgramResult> {
     let mut d = Decoder {
         source,
         builder: Builder { outline: Outline::new(), path_begun: false },
@@ -1682,8 +1757,9 @@ pub(crate) fn run_charstring(source: &dyn CharstringSource, charstring: &[u8]) -
         flex_state: false,
         num_flex_vectors: 0,
         buildchar: vec![0; source.len_buildchar().min(4096)],
-        scale_x: UNITY_SCALE,
+        scale_x: hinting.map_or(UNITY_SCALE, |h| h.scale_x),
         scale_y: UNITY_SCALE,
+        blues: hinting.map(|h| h.blues),
         operations: 0,
     };
     let width = interpret(&mut d, charstring, false, 0, 0).ok()?;

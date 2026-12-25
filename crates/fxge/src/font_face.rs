@@ -11,8 +11,7 @@
 //! tables that have their own readers here.
 //!
 //! PDFium applies the instructions of TrueType fonts and the hints of OpenType
-//! CFF fonts when it draws a glyph bitmap. The `face` crate does the former
-//! only, so the glyphs of CFF fonts are drawn as they are designed.
+//! CFF fonts when it draws a glyph bitmap, and so does the `face` crate.
 
 use std::cell::RefCell;
 use std::fmt;

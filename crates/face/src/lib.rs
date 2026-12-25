@@ -4,8 +4,9 @@
 //
 // PDFium does not read font files: it asks FreeType, through `CFX_Face`
 // (core/fxge/cfx_face.h) and core/fxge/freetype/fx_freetype.h. This crate
-// answers the same questions. It is not a port of FreeType, whose source it
-// was written without: the font formats are read from their specifications
+// answers the same questions. It is not a port of FreeType, except for the
+// hints of CFF fonts (cff_hints.rs), and the rest was written without its
+// source: the font formats are read from their specifications
 // (the OpenType specification, Adobe's Technical Notes #5176 "The Compact
 // Font Format Specification", #5177 "The Type 2 Charstring Format", #5015
 // "Type 1 Font Format Supplement" and the book "Adobe Type 1 Font Format"),
@@ -25,11 +26,12 @@
 //!
 //! [`Face::load_glyph_hinted`] fits the glyphs of TrueType fonts to the pixel
 //! grid by running their instructions, as FreeType's interpreter version 40
-//! does. The hints of Type 1 and CFF fonts are not applied, and there are no
-//! bitmap fonts.
+//! does, and those of CFF fonts by their hints, as its Adobe engine does. The
+//! hints of Type 1 fonts are not applied, and there are no bitmap fonts.
 
 mod cff;
 mod cff2;
+mod cff_hints;
 mod charstring;
 mod face;
 pub mod fixed;

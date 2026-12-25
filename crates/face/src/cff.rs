@@ -11,8 +11,9 @@
 //! CFF fonts: bare (the fonts PDFium embeds, `FontFile3` streams) or as the
 //! `CFF ` table of an OpenType font.
 
-use crate::charstring::{CharstringSource, GlyphProgramResult, run_charstring};
-use crate::fixed::{mul_div, mul_fix};
+use crate::cff_hints::{Blues, HintDict};
+use crate::charstring::{CharstringSource, GlyphProgramResult, Hinting, run_charstring, run_charstring_hinted};
+use crate::fixed::{div_fix, mul_div, mul_fix};
 use crate::outline::{FixedMatrix, Vector};
 use crate::pstables::{
     CFF_EXPERT_CHARSET, CFF_EXPERT_ENCODING, CFF_EXPERTSUBSET_CHARSET, CFF_STANDARD_ENCODING, standard_string,
@@ -259,7 +260,7 @@ fn min_operands(kind: DictKind, op: u16) -> usize {
 /// operators as `0x100 | second byte`) and the operands before it. `None`
 /// where FreeType does not open the font, which is also what `f` may say.
 fn parse_dict(d: &[u8], kind: DictKind, mut f: impl FnMut(u16, &[Operand]) -> Option<()>) -> Option<()> {
-    parse_any_dict(d, false, |op, operands| {
+    parse_any_dict(d, None, |op, operands| {
         if operands.len() < min_operands(kind, op) {
             return None;
         }
@@ -269,16 +270,33 @@ fn parse_dict(d: &[u8], kind: DictKind, mut f: impl FnMut(u16, &[Operand]) -> Op
 
 /// A DICT of a CFF2 font: `vsindex` (22), `blend` (23) and `vstore` (24)
 /// are operators there, and the stack is deeper.
-pub(crate) fn parse_cff2_dict(d: &[u8], mut f: impl FnMut(u16, &[Operand])) -> Option<()> {
-    parse_any_dict(d, true, |op, operands| {
+pub(crate) fn parse_cff2_dict(d: &[u8], f: impl FnMut(u16, &[Operand])) -> Option<()> {
+    parse_cff2_private_dict(d, &[], f)
+}
+
+/// [`parse_cff2_dict`] for a Private DICT, whose values `blend` may vary:
+/// they are read for the font as it is designed. `region_counts` has the
+/// number of deltas of each value for every `vsindex`.
+pub(crate) fn parse_cff2_private_dict(
+    d: &[u8],
+    region_counts: &[u16],
+    mut f: impl FnMut(u16, &[Operand]),
+) -> Option<()> {
+    parse_any_dict(d, Some(region_counts), |op, operands| {
         f(op, operands);
         Some(())
     })
 }
 
-fn parse_any_dict(d: &[u8], cff2: bool, mut f: impl FnMut(u16, &[Operand]) -> Option<()>) -> Option<()> {
+/// `region_counts` is `None` for the DICTs of a CFF font.
+fn parse_any_dict(
+    d: &[u8],
+    region_counts: Option<&[u16]>,
+    mut f: impl FnMut(u16, &[Operand]) -> Option<()>,
+) -> Option<()> {
     // FreeType's parser stacks.
-    let stack_size = if cff2 { 513 } else { 97 };
+    let stack_size = if region_counts.is_some() { 513 } else { 97 };
+    let mut vsindex = 0;
     let mut operands: Vec<Operand> = Vec::new();
     let mut pos = 0;
     while pos < d.len() {
@@ -319,6 +337,23 @@ fn parse_any_dict(d: &[u8], cff2: bool, mut f: impl FnMut(u16, &[Operand]) -> Op
         } else {
             u16::from(b0)
         };
+        if let Some(region_counts) = region_counts {
+            if op == 22 {
+                vsindex = operands.first().map_or(0, |v| v.num());
+            } else if op == 23 {
+                // `blend': the values stay, what comes after them goes.
+                let regions = usize::try_from(vsindex).ok().and_then(|i| region_counts.get(i));
+                let count = operands.pop().and_then(|n| usize::try_from(n.num()).ok());
+                if let (Some(&regions), Some(count)) = (regions, count)
+                    && let Some(first) = operands.len().checked_sub(count.saturating_mul(usize::from(regions) + 1))
+                {
+                    operands.truncate(first + count);
+                } else {
+                    operands.clear();
+                }
+                continue;
+            }
+        }
         f(op, &operands)?;
         operands.clear();
     }
@@ -333,6 +368,7 @@ pub(crate) struct SubFont {
     /// `nominalWidthX`, an integer.
     nominal_width: i32,
     local_subrs: ObjectTable,
+    hints: HintDict,
     has_font_matrix: bool,
     /// The FontMatrix with its scale taken out: 16.16.
     pub(crate) font_matrix: FixedMatrix,
@@ -347,6 +383,7 @@ impl Default for SubFont {
             default_width: 0,
             nominal_width: 0,
             local_subrs: ObjectTable::default(),
+            hints: HintDict::default(),
             has_font_matrix: false,
             font_matrix: FixedMatrix::IDENTITY,
             font_offset: Vector::default(),
@@ -492,6 +529,65 @@ fn split_font_matrix(m: &[f64; 6]) -> (FixedMatrix, Vector, u64) {
     (matrix, offset, upm)
 }
 
+/// The operators of a Private DICT that hinting needs.
+pub(crate) fn read_hints(hints: &mut HintDict, op: u16, o: &[Operand]) {
+    // An array of differences, cut to `most` values. FreeType has zeros
+    // behind the last one.
+    let zones = |most: usize| {
+        let mut sum = 0i32;
+        let mut edges = o.iter().take(most).map(|v| {
+            sum = sum.wrapping_add(v.fixed() as i32);
+            sum
+        });
+        std::iter::from_fn(|| Some((edges.next()?, edges.next().unwrap_or(0)))).collect::<Vec<_>>()
+    };
+    // `BlueShift' and `BlueFuzz': unlikely values are not taken.
+    let small = |default: i32| {
+        let v = o.first()?.num() << 16;
+        Some(if (0..=1000 << 16).contains(&v) { v as i32 } else { default << 16 })
+    };
+    match op {
+        6 => {
+            hints.blue_values = zones(14);
+            hints.blue_values.truncate(o.len() / 2);
+        }
+        7 => hints.other_blues = zones(10),
+        8 => {
+            hints.family_blues = zones(14);
+            if o.len() < 2 {
+                hints.family_blues.clear();
+            }
+        }
+        9 => hints.family_other_blues = zones(10),
+        0x109 => {
+            if let Some(v) = o.first() {
+                // FreeType keeps a thousand times the value.
+                let thousandfold = (v.real() * 1000.0 * 65536.0).round().clamp(-2147483647.0, 2147483647.0) as i64;
+                hints.blue_scale = div_fix(thousandfold, 1000 << 16) as i32;
+            }
+        }
+        0x10A => hints.blue_shift = small(7).unwrap_or(hints.blue_shift),
+        0x10B => hints.blue_fuzz = small(1).unwrap_or(hints.blue_fuzz),
+        0x111 => hints.language_group = o.first().map_or(0, |v| v.num()),
+        _ => {}
+    }
+}
+
+/// `cf2_getScaleAndHintFlag` and `cf2_checkTransform`: the scales for a
+/// hinted load of a font with `units_per_em`. `Some(None)` for a glyph that is
+/// too large for the engine, which FreeType then loads without hints; `None`
+/// for a size without pixels.
+pub(crate) fn hint_scales(scale: (i64, i64), units_per_em: u32) -> Option<Option<(i32, i32)>> {
+    let of = |v: i64| (v as i32).wrapping_add(32) / 64;
+    let (x, y) = (of(scale.0), of(scale.1));
+    if x <= 0 || y <= 0 {
+        return None;
+    }
+    let most = div_fix(2000 << 16, i64::from(units_per_em) << 16);
+    let is_too_big = units_per_em > 0x7FFF || i64::from(x) > most || i64::from(y) > most;
+    Some((!is_too_big).then_some((x, y)))
+}
+
 /// `cff_subfont_load`, the part after the Top or Font DICT: the Private DICT
 /// and its local subroutines.
 fn load_private(d: &[u8], size: usize, offset: usize, sub: &mut SubFont) -> Option<()> {
@@ -500,7 +596,9 @@ fn load_private(d: &[u8], size: usize, offset: usize, sub: &mut SubFont) -> Opti
     }
     let dict = d.get(offset..offset.checked_add(size)?)?;
     let mut subrs_offset = 0usize;
+    sub.hints = HintDict::of_private_dict();
     parse_dict(dict, DictKind::Private, |op, o| {
+        read_hints(&mut sub.hints, op, o);
         match (op, o.first()) {
             (19, Some(&v)) => subrs_offset = self::offset(v),
             (20, Some(v)) => sub.default_width = v.num() as i32,
@@ -977,11 +1075,19 @@ impl CffFont {
         self.charset_sids.iter().position(|&s| s == sid).map(|g| g as u32)
     }
 
-    /// `cff_slot_load` for an unscaled, unhinted load: the outline in font
-    /// units and the advance, an integer: the one the charstring gives, or
+    /// `cff_slot_load`: the outline in font units, or in 26.6 pixels with a
+    /// `scale` (16.16), and the advance: the one the charstring gives, or
     /// `hmtx_advance` for an OpenType font, which takes it from `hmtx`.
-    /// `glyph` is an index into the charstrings.
-    pub(crate) fn load_glyph(&self, d: &[u8], glyph: u32, hmtx_advance: Option<i64>) -> Option<GlyphProgramResult> {
+    /// `glyph` is an index into the charstrings. The hints are applied if
+    /// there is a scale and `hinted_upem`, the units per em of the face.
+    pub(crate) fn load_glyph(
+        &self,
+        d: &[u8],
+        glyph: u32,
+        hmtx_advance: Option<i64>,
+        scale: Option<(i64, i64)>,
+        hinted_upem: Option<u32>,
+    ) -> Option<GlyphProgramResult> {
         let charstring = self.charstrings.get(d, glyph)?;
         let sub = if self.subfonts.is_empty() {
             &self.top_font
@@ -989,8 +1095,28 @@ impl CffFont {
             let fd = usize::from(self.fd_select.get(d, glyph)).min(self.subfonts.len() - 1);
             &self.subfonts[fd]
         };
+        // A font of the FDArray with units of its own is brought to the
+        // units of the top font.
+        let (top_upem, sub_upem) = (self.top_font.units_per_em as i64, sub.units_per_em as i64);
+        let scale = if !self.subfonts.is_empty() && top_upem != sub_upem {
+            let (x, y) = scale.unwrap_or((0x10000, 0x10000));
+            Some((mul_div(x, top_upem, sub_upem), mul_div(y, top_upem, sub_upem)))
+        } else {
+            scale
+        };
+
         let source = Source { font: self, data: d, sub };
-        let mut result = run_charstring(&source, charstring)?;
+        let hint_scales = match (scale, hinted_upem) {
+            (Some(scale), Some(units_per_em)) => hint_scales(scale, units_per_em)?,
+            _ => None,
+        };
+        let mut result = match hint_scales {
+            Some((scale_x, scale_y)) => {
+                let blues = Blues::new(&sub.hints, scale_y);
+                run_charstring_hinted(&source, charstring, Some(Hinting { scale_x, blues: &blues }))?
+            }
+            None => run_charstring(&source, charstring)?,
+        };
 
         // `cf2_fixedToInt`: the width as a 16-bit integer.
         let mut advance = i64::from((((result.advance_x as u32).wrapping_add(0x8000)) >> 16) as u16 as i16);
@@ -1009,12 +1135,11 @@ impl CffFont {
             result.outline.translate(offset.x, offset.y);
             advance += offset.x;
         }
-        // A font of the FDArray with units of its own is brought to the
-        // units of the top font.
-        if !self.subfonts.is_empty() && sub.units_per_em != self.top_font.units_per_em {
-            let scale = mul_div(0x10000, self.top_font.units_per_em as i64, sub.units_per_em as i64);
-            result.outline.scale(scale, scale);
-            advance = mul_fix(advance, scale);
+        if let Some((x_scale, y_scale)) = scale {
+            if hint_scales.is_none() {
+                result.outline.scale(x_scale, y_scale);
+            }
+            advance = mul_fix(advance, x_scale);
         }
         result.advance_x = advance.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         Some(result)

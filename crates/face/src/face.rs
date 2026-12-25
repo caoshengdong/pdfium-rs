@@ -1499,6 +1499,23 @@ impl Face {
                 let glyph = self.sfnt.as_ref()?.load_glyph(&self.data, glyph_index, None)?;
                 Some((glyph.outline, glyph.advance))
             }
+            Program::Cff { .. } | Program::Cff2 { .. } => self.load_cff(glyph_index, None, false),
+            Program::Type1(font) => {
+                let result = font.load_glyph(glyph_index, &self.weight_vector.borrow())?;
+                Some((result.outline, i64::from(result.advance_x)))
+            }
+        }
+    }
+
+    /// The outline and the advance of a glyph of a CFF or CFF2 font: in font
+    /// units, or in 26.6 pixels for a size, where they can be hinted.
+    fn load_cff(&self, glyph_index: u32, size: Option<&SizeMetrics>, hinted: bool) -> Option<(Outline, i64)> {
+        if glyph_index >= self.num_glyphs {
+            return None;
+        }
+        let scale = size.map(|size| (size.x_scale, size.y_scale));
+        let hinted_upem = hinted.then_some(u32::from(self.units_per_em));
+        match &self.program {
             Program::Cff { font, .. } => {
                 let mut charstring_index = glyph_index;
                 if font.has_cid_map() {
@@ -1515,19 +1532,16 @@ impl Face {
                     .as_ref()
                     .filter(|s| s.hhea.is_some_and(|h| h.number_of_h_metrics != 0))
                     .map(|s| i64::from(s.h_metrics(&self.data, glyph_index).0));
-                let result = font.load_glyph(self.cff_data(), charstring_index, hmtx_advance)?;
+                let result = font.load_glyph(self.cff_data(), charstring_index, hmtx_advance, scale, hinted_upem)?;
                 Some((result.outline, i64::from(result.advance_x)))
             }
             Program::Cff2 { font, .. } => {
                 // The font as it is designed; the advance is in `hmtx`.
-                let result = font.load_glyph(self.cff_data(), glyph_index)?;
+                let result = font.load_glyph(self.cff_data(), glyph_index, scale, hinted_upem)?;
                 let advance = self.sfnt.as_ref().map_or(0, |s| i64::from(s.h_metrics(&self.data, glyph_index).0));
-                Some((result.outline, advance))
+                Some((result.outline, scale.map_or(advance, |(x_scale, _)| mul_fix(advance, x_scale))))
             }
-            Program::Type1(font) => {
-                let result = font.load_glyph(glyph_index, &self.weight_vector.borrow())?;
-                Some((result.outline, i64::from(result.advance_x)))
-            }
+            _ => None,
         }
     }
 
@@ -1586,7 +1600,8 @@ impl Face {
         pixel_height: u32,
         matrix: Option<&FixedMatrix>,
     ) -> Option<Glyph> {
-        let SizeMetrics { x_scale, y_scale, .. } = self.size_metrics(pixel_width, pixel_height)?;
+        let metrics = self.size_metrics(pixel_width, pixel_height)?;
+        let SizeMetrics { x_scale, y_scale, .. } = metrics;
         let mut glyph = match &self.program {
             Program::TrueType => {
                 if glyph_index >= self.num_glyphs {
@@ -1595,7 +1610,11 @@ impl Face {
                 let loaded = self.sfnt.as_ref()?.load_glyph(&self.data, glyph_index, Some((x_scale, y_scale)))?;
                 Self::make_loaded_glyph(loaded)
             }
-            _ => {
+            Program::Cff { .. } | Program::Cff2 { .. } => {
+                let (outline, advance) = self.load_cff(glyph_index, Some(&metrics), false)?;
+                Self::make_glyph(outline, advance)
+            }
+            Program::Type1(_) => {
                 let (mut outline, advance) = self.load_unscaled(glyph_index)?;
                 outline.scale(x_scale, y_scale);
                 Self::make_glyph(outline, mul_fix(advance, x_scale))
@@ -1621,18 +1640,17 @@ impl Face {
     /// `FT_Load_Glyph(FT_LOAD_NO_BITMAP)`: like [`Face::load_glyph_scaled`],
     /// but the instructions of a TrueType font first fit the glyph to the
     /// pixel grid, as version 40 of FreeType's interpreter runs them for
-    /// gray pixels. `matrix` comes after that. The metrics are in whole
-    /// pixels.
+    /// gray pixels, and the hints of a CFF font its stems. `matrix` comes
+    /// after that. The metrics are in whole pixels.
     ///
     /// With `pedantic` (`FT_LOAD_PEDANTIC`) mistakes of the instructions
     /// make the load fail, otherwise most of them are passed over. As in
     /// FreeType, what the first hinted glyph is loaded with counts for all
     /// glyphs of the face, and nothing fails in a font without a font
-    /// program (`fpgm`). Only
-    /// fonts with TrueType outlines are hinted here; FreeType also does it
-    /// for CFF and Type 1 fonts. PDFium does not ask for that in fonts that
-    /// are not in an sfnt, and loads a glyph again without hinting where
-    /// this gives `None`.
+    /// program (`fpgm`). The hints of CFF fonts have no such mistakes.
+    /// Type 1 fonts are not hinted here; FreeType also does that, but
+    /// PDFium does not ask for it in fonts that are not in an sfnt. It loads
+    /// a glyph again without hinting where this gives `None`.
     pub fn load_glyph_hinted(
         &self,
         glyph_index: u32,
@@ -1641,21 +1659,18 @@ impl Face {
         matrix: Option<&FixedMatrix>,
         pedantic: bool,
     ) -> Option<Glyph> {
-        let Program::TrueType = &self.program else {
-            return self.load_glyph_scaled(glyph_index, pixel_width, pixel_height, matrix);
-        };
         let metrics = self.size_metrics(pixel_width, pixel_height)?;
         if glyph_index >= self.num_glyphs {
             return None;
         }
-        let mut hinter = self.hinter.borrow_mut();
-        let hinter = hinter.get_or_insert_with(|| Hinter::new(metrics));
-        if hinter.metrics() != metrics {
-            hinter.set_metrics(metrics);
-        }
-        let sfnt = self.sfnt.as_ref()?;
-        let loaded = sfnt.load_glyph_hinted(&self.data, glyph_index, hinter, self.is_tricky, pedantic)?;
-        let mut glyph = Self::make_loaded_glyph(loaded);
+        let mut glyph = match &self.program {
+            Program::TrueType => self.load_tt_hinted(glyph_index, metrics, pedantic)?,
+            Program::Cff { .. } | Program::Cff2 { .. } => {
+                let (outline, advance) = self.load_cff(glyph_index, Some(&metrics), true)?;
+                Self::make_glyph(outline, advance)
+            }
+            Program::Type1(_) => return self.load_glyph_scaled(glyph_index, pixel_width, pixel_height, matrix),
+        };
         glyph.metrics.fit_to_grid();
         if let Some(matrix) = matrix
             && !matrix.is_identity()
@@ -1663,6 +1678,17 @@ impl Face {
             glyph.outline.transform(matrix);
         }
         Some(glyph)
+    }
+
+    fn load_tt_hinted(&self, glyph_index: u32, metrics: SizeMetrics, pedantic: bool) -> Option<Glyph> {
+        let mut hinter = self.hinter.borrow_mut();
+        let hinter = hinter.get_or_insert_with(|| Hinter::new(metrics));
+        if hinter.metrics() != metrics {
+            hinter.set_metrics(metrics);
+        }
+        let sfnt = self.sfnt.as_ref()?;
+        let loaded = sfnt.load_glyph_hinted(&self.data, glyph_index, hinter, self.is_tricky, pedantic)?;
+        Some(Self::make_loaded_glyph(loaded))
     }
 
     /// The first half of `LoadGlyphPath`: the outline PDFium walks to make

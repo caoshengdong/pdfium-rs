@@ -18,8 +18,8 @@ Work in progress, and young: it opens files, draws pages, and extracts and searc
 | `lcms` | `third_party/lcms`: the colour transforms PDFium asks of Little CMS | done; checked with the C |
 | `cmaps` | `core/fpdfapi/cmaps`: predefined CMaps | done; checked with the C++ |
 | `fontdata` | the fonts and glyph names PDFium embeds | done |
-| `face` | not a port: answers what PDFium asks of FreeType, with TrueType hinting | done except bitmap fonts, variable font instances and the hints of OpenType CFF fonts; checked with FreeType |
-| `fxge` | `core/fxge`: paths, bitmaps, compositing, fonts, text, the AGG device | done; checked with the C++ and with PDFium; small text in OpenType CFF fonts differs a little |
+| `face` | not a port: answers what PDFium asks of FreeType, with TrueType and CFF hinting | done except bitmap fonts and variable font instances; checked with FreeType |
+| `fxge` | `core/fxge`: paths, bitmaps, compositing, fonts, text, the AGG device | done; checked with the C++ and with PDFium |
 | `parser` | `core/fpdfapi/parser`: objects, syntax, cross references, encryption, filters | done; checked with PDFium on 313 files |
 | `fpdfdoc` | `core/fpdfdoc`: outline, destinations, links, page labels, annotations as data | done for reading; no forms, no structure tree |
 | `openjpeg` | `third_party/libopenjpeg`: the JPEG 2000 decoder | done; checked with the C |
@@ -29,7 +29,7 @@ Work in progress, and young: it opens files, draws pages, and extracts and searc
 | `fpdftext` | `core/fpdftext`: text extraction, search, web links | done; checked with PDFium on its own test files, not on large real documents |
 | `pdfium` | not a port: a small interface over the others | the crate to use |
 
-How close the drawing is: 1082 images of PDFium's own test pages (529 files; 340 of the images are blank) were compared with PDFium's on macOS. 1065 have the same value in every pixel. Of the other 17, 11 show annotations for which PDFium makes an appearance, and 6 have text in an OpenType CFF font. One real book of 314 pages was the same in every pixel at three sizes, once turned by a quarter, and in all of its 210,623 characters. On the same machine text pages take 1.1 to 1.2 times as long as with PDFium, and small pages with an image 2 to 3 times.
+How close the drawing is: 1082 images of PDFium's own test pages (529 files; 340 of the images are blank) were compared with PDFium's on macOS. 1071 have the same value in every pixel. The other 11 show annotations for which PDFium makes an appearance. One real book of 314 pages was the same in every pixel at three sizes, once turned by a quarter, and in all of its 210,623 characters. On the same machine text pages take 1.1 to 1.2 times as long as with PDFium, and small pages with an image 2 to 3 times.
 
 Not planned for now: editing and saving, XFA, JavaScript, the Skia backend.
 
@@ -76,4 +76,4 @@ How the port is done, and the rules a contribution follows: [PORTING.md](PORTING
 
 PDFium's: BSD 3-Clause and Apache 2.0, as in [LICENSE](LICENSE). A port is a derived work, so the license cannot be changed, and every file keeps the notices of the file it was translated from.
 
-Parts that PDFium itself takes from elsewhere keep their own licenses, whose texts are in [licenses](licenses): Anti-Grain Geometry (`agg`), Little CMS under MIT (`lcms`), OpenJPEG under BSD 2-Clause (`openjpeg`), and the glyph name tables, which come from FreeType under the FreeType License (`fontdata`, `face`). The test fonts and test PDFs come from PDFium's repository or were made for these tests.
+Parts that PDFium itself takes from elsewhere keep their own licenses, whose texts are in [licenses](licenses): Anti-Grain Geometry (`agg`), Little CMS under MIT (`lcms`), OpenJPEG under BSD 2-Clause (`openjpeg`), and the glyph name tables (`fontdata`, `face`) and the hints of CFF fonts (`face`), which come from FreeType under the FreeType License. The latter were ported with the help of the skrifa crate, used under the Apache License 2.0. Portions of this software are copyright © The FreeType Project (https://freetype.org). All rights reserved. The test fonts and test PDFs come from PDFium's repository or were made for these tests.
