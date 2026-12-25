@@ -1,8 +1,8 @@
 # pdfium-rs
 
-A port of [PDFium](https://pdfium.googlesource.com/pdfium/) from C++ to Rust: no C++ and no FFI.
+[PDFium](https://pdfium.googlesource.com/pdfium/) rewritten in Rust: no C++ and no FFI.
 
-**This code comes from PDFium.** It is a translation of PDFium's source at commit [`8d9f8aba`](https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26) (2026-12-22), file by file, and keeps PDFium's copyright notices and its license: see [LICENSE](LICENSE) and [AUTHORS](AUTHORS), which are PDFium's own. The rasterizer is Anti-Grain Geometry 2.3 as PDFium carries it, under its own notice. pdfium-rs is not affiliated with or endorsed by Google, Foxit or the PDFium project.
+**This code comes from PDFium.** The rewrite is a port, not a new design: it is a translation of PDFium's source at commit [`8d9f8aba`](https://pdfium.googlesource.com/pdfium/+/8d9f8aba18d48f3433103eae6851cde525821a26) (2026-12-22), file by file, and keeps PDFium's copyright notices and its license: see [LICENSE](LICENSE) and [AUTHORS](AUTHORS), which are PDFium's own. The rasterizer is Anti-Grain Geometry 2.3 as PDFium carries it, under its own notice. pdfium-rs is not affiliated with or endorsed by Google, Foxit or the PDFium project.
 
 ## Status
 
