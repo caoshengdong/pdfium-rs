@@ -337,6 +337,16 @@ pub struct Face {
     hinter: RefCell<Option<Hinter>>,
 }
 
+/// `sfnt_load_face`: a font without a Unicode or symbol character map gets
+/// one made from the glyph names of its `post` table.
+fn makes_charmap_from_names(font: &Sfnt) -> bool {
+    font.has_head
+        && font.post.is_some_and(|p| p.format != 0x0003_0000)
+        && !font.charmaps.iter().any(|cmap| {
+            matches!(sfnt_encoding(cmap.platform_id, cmap.encoding_id), FontEncoding::Unicode | FontEncoding::Symbol)
+        })
+}
+
 /// `sfnt_find_encoding`
 fn sfnt_encoding(platform_id: u16, encoding_id: u16) -> FontEncoding {
     match (platform_id, encoding_id) {
@@ -552,17 +562,18 @@ impl Face {
         let mut cff2: Option<(Cff2Font, usize, usize)> = None;
         if is_otto {
             if let Some((offset, len)) = font.table(tag(b"CFF2")) {
-                let table = d.get(offset..offset + len)?;
-                cff2 = Some((Cff2Font::parse(table)?, offset, offset + len));
+                d.get(offset..offset + len)?;
+                cff2 = Some((Cff2Font::parse(d.get(offset..)?)?, offset, d.len()));
             } else {
                 let (offset, len) = font.table(tag(b"CFF "))?;
-                let table = d.get(offset..offset + len)?;
+                // The offsets in a table may lead beyond its end.
+                let table = d.get(offset..offset + len).and_then(|_| d.get(offset..))?;
                 let parsed = CffFont::parse(table, 0, !font.has_head, u32::from(font.head.units_per_em))?;
                 // More than one font in the table of an sfnt is not valid.
                 if font.has_head && parsed.num_faces > 1 {
                     return None;
                 }
-                cff = Some((parsed, offset, offset + len));
+                cff = Some((parsed, offset, d.len()));
             }
             if !font.has_head {
                 // An "SVG CEF" font: a CFF font with the character maps of
@@ -575,8 +586,8 @@ impl Face {
             }
         }
 
-        let has_outline = font.hhea.is_some()
-            && (font.has_table(tag(b"glyf")) || font.has_table(tag(b"CFF ")) || font.has_table(tag(b"CFF2")));
+        let has_outline =
+            font.has_table(tag(b"glyf")) || font.has_table(tag(b"CFF ")) || font.has_table(tag(b"CFF2"));
         // A font with neither bitmaps nor outlines is scalable: it has only
         // empty glyphs.
         let has_strikes = font.has_table(tag(b"sbix"))
@@ -617,7 +628,7 @@ impl Face {
         root.postscript_name = font.ps_name(d);
         root.num_glyphs = font.num_glyphs;
 
-        if has_outline {
+        if is_scalable || has_outline {
             let head = font.head;
             root.bbox = BBox {
                 x_min: i64::from(head.x_min),
@@ -674,8 +685,17 @@ impl Face {
             // The TrueType driver.
             root.is_tricky = root.family_name.as_deref().is_some_and(is_tricky_family);
             if is_scalable || has_outline {
-                // A `glyf` table without a `loca` table is not valid.
-                if font.load_loca(d).is_none() && font.has_table(tag(b"glyf")) {
+                // FreeType makes the character map from glyph names before it
+                // reads `loca`, which may lower the number of glyphs: the
+                // names must be read by now.
+                if makes_charmap_from_names(&font) {
+                    font.glyph_name(d, 0, font.maxp_glyphs);
+                }
+                // A `glyf` table without a `loca` table is not valid. A font
+                // with neither may be of another kind to FreeType, but no
+                // other driver takes it.
+                let has_glyf = font.has_table(tag(b"glyf"));
+                if font.load_loca(d).is_none() && (has_glyf || !font.has_table(tag(b"loca"))) {
                     return None;
                 }
                 root.num_glyphs = font.num_glyphs;
@@ -855,12 +875,8 @@ impl Face {
         };
 
         if let Some(font) = &root.sfnt {
-            let mut has_unicode = false;
             for cmap in &font.charmaps {
                 let encoding = sfnt_encoding(cmap.platform_id, cmap.encoding_id);
-                if matches!(encoding, FontEncoding::Unicode | FontEncoding::Symbol) {
-                    has_unicode = true;
-                }
                 charmaps.push(CharMapRec {
                     platform_id: cmap.platform_id,
                     encoding_id: cmap.encoding_id,
@@ -870,11 +886,10 @@ impl Face {
             }
             // A Unicode map from the names of the `post` table, if there is
             // none.
-            let post_names = font.has_head && font.post.is_some_and(|p| p.format != 0x0003_0000);
-            if !has_unicode && post_names {
-                let maxp_glyphs = font.num_glyphs;
+            if makes_charmap_from_names(font) {
+                let maxp_glyphs = font.maxp_glyphs;
                 if let Some(map) = UnicodeMap::new(
-                    root.num_glyphs,
+                    maxp_glyphs,
                     |g| font.glyph_name(d, g, maxp_glyphs).map(<[u8]>::to_vec),
                     unicode_from_name,
                 ) {
@@ -1047,8 +1062,7 @@ impl Face {
     }
 
     /// `IsTricky` (`FT_FACE_FLAG_TRICKY`): a TrueType font that cannot be
-    /// shown without its instructions. Known by family name only; this
-    /// crate does not run instructions.
+    /// shown without its instructions. Known by family name only.
     pub fn is_tricky(&self) -> bool {
         self.is_tricky
     }
@@ -1564,7 +1578,7 @@ impl Face {
     /// those before the transformation, as in FreeType.
     ///
     /// FreeType would still hint the glyphs of a tricky font
-    /// ([`Face::is_tricky`]); this does not.
+    /// ([`Face::is_tricky`]); for that there is [`Face::load_glyph_hinted`].
     pub fn load_glyph_scaled(
         &self,
         glyph_index: u32,
@@ -1611,7 +1625,10 @@ impl Face {
     /// pixels.
     ///
     /// With `pedantic` (`FT_LOAD_PEDANTIC`) mistakes of the instructions
-    /// make the load fail, otherwise most of them are passed over. Only
+    /// make the load fail, otherwise most of them are passed over. As in
+    /// FreeType, what the first hinted glyph is loaded with counts for all
+    /// glyphs of the face, and nothing fails in a font without a font
+    /// program (`fpgm`). Only
     /// fonts with TrueType outlines are hinted here; FreeType also does it
     /// for CFF and Type 1 fonts. PDFium does not ask for that in fonts that
     /// are not in an sfnt, and loads a glyph again without hinting where
@@ -1672,7 +1689,11 @@ impl Face {
                 matrix.xy -= matrix.xx * i64::from(skew) / 100;
             }
         }
-        let mut glyph = self.load_glyph_scaled(glyph_index, 0, 64, Some(&matrix))?;
+        let mut glyph = if self.is_tricky {
+            self.load_glyph_hinted(glyph_index, 0, 64, Some(&matrix), false)?
+        } else {
+            self.load_glyph_scaled(glyph_index, 0, 64, Some(&matrix))?
+        };
         if embolden_level > 0 {
             // An outline FreeType cannot embolden is left as it is.
             let _ = glyph.outline.embolden(embolden_level);
@@ -1718,11 +1739,10 @@ impl Face {
         )
     }
 
-    /// The bounding box in whole pixels of a glyph at a pixel size, not
-    /// fitted to the grid: what PDFium computes for a tricky font, where
-    /// FreeType would run the font's instructions first.
+    /// The bounding box in whole pixels of a hinted glyph at a pixel size,
+    /// which PDFium asks for in a tricky font.
     fn pixel_cbox(&self, glyph_index: u32, ppem: u32) -> Option<BBox> {
-        let glyph = self.load_glyph_scaled(glyph_index, ppem, ppem, None)?;
+        let glyph = self.load_glyph_hinted(glyph_index, ppem, ppem, None, false)?;
         let cbox = glyph.outline.get_cbox();
         Some(BBox {
             x_min: cbox.x_min >> 6,

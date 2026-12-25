@@ -18,6 +18,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdfium-rs"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "pdfium-rs-fpdfdoc",
+ "pdfium-rs-fpdftext",
+ "pdfium-rs-fxcrt",
+ "pdfium-rs-fxge",
+ "pdfium-rs-page",
+ "pdfium-rs-parser",
+ "pdfium-rs-render",
+]
+
+[[package]]
 name = "pdfium-rs-agg"
 version = "0.1.0"
 
@@ -96,9 +110,7 @@ dependencies = [
  "pdfium-rs-agg",
  "pdfium-rs-face",
  "pdfium-rs-fontdata",
- "pdfium-rs-fxcodec",
  "pdfium-rs-fxcrt",
- "ttf-parser",
 ]
 
 [[package]]
@@ -136,6 +148,19 @@ dependencies = [
  "pdfium-rs-fdrm",
  "pdfium-rs-fxcodec",
  "pdfium-rs-fxcrt",
+]
+
+[[package]]
+name = "pdfium-rs-render"
+version = "0.1.0"
+dependencies = [
+ "pdfium-rs-font",
+ "pdfium-rs-fpdfdoc",
+ "pdfium-rs-fxcodec",
+ "pdfium-rs-fxcrt",
+ "pdfium-rs-fxge",
+ "pdfium-rs-page",
+ "pdfium-rs-parser",
 ]
 
 [[package]]

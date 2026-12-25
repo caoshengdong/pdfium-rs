@@ -3,8 +3,11 @@
 // found in the LICENSE file.
 
 //! Compares the glyph bitmaps with those of FreeType: all glyphs of the 16
-//! fonts PDFium embeds and of a TrueType font, in the sizes and slants of
-//! data/glyph_bitmaps_configs.txt, for every anti-aliasing mode.
+//! fonts PDFium embeds and of three TrueType fonts, in the sizes and slants
+//! of data/glyph_bitmaps_configs.txt, for every anti-aliasing mode. The last
+//! two fonts are drawn with their instructions, as `Face::render_glyph` does
+//! it. The very last is Arial of macOS, which is left out where it is missing
+//! or of another version.
 //!
 //! data/glyph_bitmaps.txt has a checksum of FreeType's bitmaps for each
 //! font, size and mode. To see what is different, run
@@ -12,18 +15,27 @@
 //! `GLYPH_BITMAPS` to that folder. If `GLYPH_BITMAPS_WRITE` has a file name
 //! too, the checksums of FreeType's bitmaps are written there.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use face::{Face, FixedMatrix};
-use fxge::font_raster::{RasterizedGlyph, is_matrix_applied, render_outline};
+use fxge::font_raster::{RasterizedGlyph, is_matrix_applied, render_glyph};
 use fxge::font_util::FontAntiAliasingMode;
 
-const FONT_COUNT: usize = 17;
+const FONT_COUNT: usize = 19;
+
+/// The fonts from this one on are hinted.
+const FIRST_HINTED_FONT: usize = 17;
+
+const SYSTEM_FONT: usize = 18;
+const SYSTEM_FONT_PATH: &str = "/System/Library/Fonts/Supplemental/Arial.ttf";
+const SYSTEM_FONT_CHECKSUM: u64 = 0x2a7b_70f9_cc41_bb6b;
 
 /// Font and size where the monochrome bitmaps are not all the same: two
-/// glyphs of the first and one of the second, each by one pixel or two.
-const KNOWN_MONO_DIFFERENCES: [(usize, usize); 2] = [(0, 0), (12, 0)];
+/// glyphs of the first, one of the second and 14 of 3381 of the third, each
+/// by one pixel or two.
+const KNOWN_MONO_DIFFERENCES: [(usize, usize); 3] = [(0, 0), (12, 0), (18, 7)];
 
 const MODES: [(&str, FontAntiAliasingMode); 3] = [
     ("gray", FontAntiAliasingMode::Normal),
@@ -37,13 +49,21 @@ fn data_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn font_data(index: usize) -> &'static [u8] {
-    match index {
+/// `None` for a font that is not here.
+fn font_data(index: usize) -> Option<Cow<'static, [u8]>> {
+    if index == SYSTEM_FONT {
+        let data = std::fs::read(SYSTEM_FONT_PATH).ok()?;
+        let is_same = checksum(CHECKSUM_START, &data) == SYSTEM_FONT_CHECKSUM;
+        return is_same.then_some(data.into());
+    }
+    let data: &'static [u8] = match index {
         14 => fontdata::generic_serif_font_data(),
         15 => fontdata::generic_sans_font_data(),
         16 => include_bytes!("resources/fonts/roboto.ttf"),
+        17 => include_bytes!("resources/fonts/bug_377948405.ttf"),
         _ => fontdata::standard_font_data(index).unwrap(),
-    }
+    };
+    Some(data.into())
 }
 
 fn configs() -> Vec<(FixedMatrix, i64)> {
@@ -77,6 +97,8 @@ fn record(glyph: Option<&RasterizedGlyph>, is_mono: bool) -> Vec<u8> {
     record
 }
 
+const CHECKSUM_START: u64 = 0xcbf2_9ce4_8422_2325;
+
 /// FNV-1a
 fn checksum(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &byte| {
@@ -96,7 +118,11 @@ fn take_record<'a>(data: &mut &'a [u8], is_mono: bool) -> &'a [u8] {
 
 fn render_font(index: usize) -> String {
     let mut lines = String::new();
-    let face = Face::new(font_data(index), 0, |name| {
+    let Some(data) = font_data(index) else {
+        println!("font {index} is not here");
+        return lines;
+    };
+    let face = Face::new(data.into_owned(), 0, |name| {
         fontdata::fxft_unicode_from_adobe_name(name)
     })
     .unwrap();
@@ -107,23 +133,23 @@ fn render_font(index: usize) -> String {
     for (config, (matrix, level)) in configs().iter().enumerate() {
         for (name, mode) in MODES {
             let is_mono = mode == FontAntiAliasingMode::Mono;
-            let mut hash = 0xcbf2_9ce4_8422_2325;
+            let mut hash = CHECKSUM_START;
             let mut expected_hash = hash;
             let (mut different, mut max_difference, mut other_size) = (0, 0, 0);
             for gid in 0..face.get_glyph_count() as u32 {
-                let glyph = face
-                    .load_glyph_scaled(
-                        gid,
-                        64,
-                        64,
-                        Some(matrix).filter(|matrix| is_matrix_applied(matrix)),
-                    )
-                    .and_then(|glyph| {
-                        let mut outline = glyph.outline;
+                let matrix = Some(matrix).filter(|matrix| is_matrix_applied(matrix));
+                let hinted = if index >= FIRST_HINTED_FONT {
+                    face.load_glyph_hinted(gid, 64, 64, matrix, true)
+                } else {
+                    None
+                };
+                let glyph = hinted
+                    .or_else(|| face.load_glyph_scaled(gid, 64, 64, matrix))
+                    .and_then(|mut glyph| {
                         if *level > 0 {
-                            let _ = outline.embolden(*level);
+                            let _ = glyph.outline.embolden(*level);
                         }
-                        render_outline(outline, mode)
+                        render_glyph(glyph, mode)
                     });
                 let actual = record(glyph.as_ref(), is_mono);
                 hash = checksum(hash, &actual);
@@ -175,13 +201,23 @@ fn glyph_bitmaps_are_those_of_freetype() {
         return;
     }
     let expected = std::fs::read_to_string(data_path("glyph_bitmaps.txt")).unwrap();
-    let expected: Vec<&str> = expected.lines().filter(|l| !l.starts_with('#')).collect();
+    let is_here = |line: &str| {
+        font_data(SYSTEM_FONT).is_some() || !line.starts_with(&format!("{SYSTEM_FONT} "))
+    };
+    let expected: Vec<&str> = expected
+        .lines()
+        .filter(|line| !line.starts_with('#') && is_here(line))
+        .collect();
     let actual: Vec<&str> = actual.lines().collect();
     assert_eq!(expected.len(), actual.len());
     let different: Vec<String> = std::iter::zip(&expected, &actual)
         .filter(|(expected, actual)| expected != actual)
         .map(|(expected, _)| expected.rsplit_once(' ').unwrap().0.to_owned())
         .collect();
-    let known = KNOWN_MONO_DIFFERENCES.map(|(font, config)| format!("{font} {config} mono"));
+    let known: Vec<String> = KNOWN_MONO_DIFFERENCES
+        .iter()
+        .map(|(font, config)| format!("{font} {config} mono"))
+        .filter(|line| is_here(line))
+        .collect();
     assert_eq!(different, known);
 }

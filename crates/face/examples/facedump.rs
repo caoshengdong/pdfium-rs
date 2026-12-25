@@ -19,7 +19,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 3 && args[1] == "--write-synthetic" {
         // The fonts the tests make, as files for the reference program.
-        for (name, data) in common::synthetic_fonts() {
+        for (name, data) in common::synthetic_fonts().into_iter().chain(common::hinting_fonts()) {
             let path = std::path::Path::new(&args[2]).join(name);
             if let Err(e) = std::fs::write(&path, data) {
                 eprintln!("{}: {e}", path.display());

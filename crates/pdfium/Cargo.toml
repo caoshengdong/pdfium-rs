@@ -1,0 +1,25 @@
+[package]
+name = "pdfium-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A Rust port of PDFium: opens PDF files, reads their structure and text, and renders pages."
+
+[lib]
+name = "pdfium_rs"
+
+[dependencies]
+fxcrt = { workspace = true }
+parser = { workspace = true }
+fpdfdoc = { workspace = true }
+fpdftext = { workspace = true }
+page = { workspace = true }
+render = { workspace = true }
+fxge = { workspace = true }
+
+[dev-dependencies]
+miniz_oxide = { workspace = true }
+
+[lints]
+workspace = true

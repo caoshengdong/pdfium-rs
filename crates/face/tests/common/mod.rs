@@ -689,6 +689,10 @@ fn post_header(format: u32, is_fixed_pitch: u32) -> Vec<u8> {
 
 /// A simple glyph: contours of points `(x, y, on the curve)`.
 fn simple_glyph(contours: &[&[(i32, i32, bool)]]) -> Vec<u8> {
+    hinted_glyph(contours, &[])
+}
+
+fn hinted_glyph(contours: &[&[(i32, i32, bool)]], instructions: &[u8]) -> Vec<u8> {
     let points: Vec<(i32, i32, bool)> = contours.iter().flat_map(|c| c.iter().copied()).collect();
     let mut t = Vec::new();
     be16(&mut t, contours.len() as i32);
@@ -705,7 +709,8 @@ fn simple_glyph(contours: &[&[(i32, i32, bool)]]) -> Vec<u8> {
         end += c.len() as i32;
         be16(&mut t, end);
     }
-    be16(&mut t, 0);
+    be16(&mut t, instructions.len() as i32);
+    t.extend_from_slice(instructions);
     for p in &points {
         t.push(u8::from(p.2));
     }
@@ -849,6 +854,331 @@ pub fn synthetic_opentype() -> Vec<u8> {
         (b"OS/2", os2_table(0x0104, 0x21, 700)),
     ];
     layout(sfnt_tag(b"OTTO"), &[tables])
+}
+
+/// xorshift64*: the same numbers on every run.
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    pub fn below(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+    }
+    /// A number from `from` to `to`.
+    pub fn range(&mut self, from: i32, to: i32) -> i32 {
+        from + self.below((to - from + 1) as usize) as i32
+    }
+}
+
+/// `PUSHW`
+pub fn push(values: &[i32]) -> Vec<u8> {
+    let mut t = Vec::new();
+    for values in values.chunks(8) {
+        t.push(0xB8 + values.len() as u8 - 1);
+        for &value in values {
+            be16(&mut t, value);
+        }
+    }
+    t
+}
+
+/// The programs of a font, for [`hinting_font`].
+#[derive(Clone, Default)]
+pub struct HintingPrograms {
+    pub font: Vec<u8>,
+    pub control_value: Vec<u8>,
+    /// In pairs of a simple glyph and a composite glyph, which has the glyph
+    /// before it and the first one as components.
+    pub glyphs: Vec<Vec<u8>>,
+}
+
+/// How many points each simple glyph of [`hinting_font`] has.
+const HINTING_POINTS: i32 = 14;
+const HINTING_CVTS: i32 = 20;
+const HINTING_STORAGE: i32 = 16;
+const HINTING_TWILIGHT_POINTS: i32 = 8;
+
+/// A TrueType font with these programs, and shapes that mean nothing.
+pub fn hinting_font(family: &str, programs: &HintingPrograms) -> Vec<u8> {
+    let mut random = Random(0x1357_9BDF_0246_8ACE);
+    let mut glyphs = vec![Vec::new()];
+    for (i, instructions) in programs.glyphs.iter().enumerate() {
+        if i % 2 == 0 {
+            let points: Vec<(i32, i32, bool)> = (0..HINTING_POINTS)
+                .map(|_| (random.range(-200, 1000), random.range(-300, 900), random.below(4) != 0))
+                .collect();
+            let (first, second) = points.split_at(8);
+            glyphs.push(hinted_glyph(&[first, second], instructions));
+        } else {
+            let mut t = Vec::new();
+            be16(&mut t, -1);
+            for v in [-200, -300, 1000, 900] {
+                be16(&mut t, v);
+            }
+            // The first component is placed on the grid (ROUND_XY_TO_GRID)
+            // and gives the metrics (USE_MY_METRICS).
+            for v in [0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0200, i as i32, random.range(-90, 90), 33] {
+                be16(&mut t, v);
+            }
+            // The second is scaled and brings the instructions.
+            for v in [0x0001 | 0x0002 | 0x0008 | 0x0100, 1, 57, random.range(-90, 90), 0x3000] {
+                be16(&mut t, v);
+            }
+            be16(&mut t, instructions.len() as i32);
+            t.extend_from_slice(instructions);
+            glyphs.push(t);
+        }
+    }
+
+    let mut glyf = Vec::new();
+    let mut loca = Vec::new();
+    let mut hmtx = Vec::new();
+    for g in &glyphs {
+        be32(&mut loca, glyf.len() as u32);
+        glyf.extend_from_slice(g);
+        be16(&mut hmtx, random.range(300, 900));
+        be16(&mut hmtx, random.range(-100, 100));
+    }
+    be32(&mut loca, glyf.len() as u32);
+    let mut cvt = Vec::new();
+    for _ in 0..HINTING_CVTS {
+        be16(&mut cvt, random.range(-800, 800));
+    }
+
+    let mut maxp = Vec::new();
+    be32(&mut maxp, 0x0001_0000);
+    let points = HINTING_POINTS;
+    for v in [glyphs.len() as i32, points, 2, points * 2, 4, 2, HINTING_TWILIGHT_POINTS, HINTING_STORAGE] {
+        be16(&mut maxp, v);
+    }
+    for v in [8, 2, 64, 1000, 2, 1] {
+        be16(&mut maxp, v);
+    }
+    layout(
+        0x0001_0000,
+        &[vec![
+            (b"head", head_table([-200, -300, 1000, 900], 0, 1)),
+            (b"hhea", hhea_table(800, -200, 90, glyphs.len() as i32)),
+            (b"maxp", maxp),
+            (b"hmtx", hmtx),
+            (b"loca", loca),
+            (b"glyf", glyf),
+            (b"cvt ", cvt),
+            (b"fpgm", programs.font.clone()),
+            (b"prep", programs.control_value.clone()),
+            (b"cmap", cmap_table(0x41, 0x5A, 1)),
+            (b"post", post_header(0x0003_0000, 0)),
+            (b"name", name_table(family, "Regular", "FaceTestHinting")),
+            (b"OS/2", os2_table(8, 0x40, 400)),
+        ]],
+    )
+}
+
+/// The first and the last opcode of instructions with the same operands, and
+/// what these are, the one that is popped first last:
+/// `0`, `1`, `2`: a point in the zone of `ZP0`, `ZP1`, `ZP2`; `p`: any point;
+/// `c`: a control value; `s`: a place in the storage area; `v`: any value;
+/// `n`: a small one; `b`: a byte; `o`: 0 or 1; `f`: a function; before `*`
+/// as many points as `SLOOP` was set to; after `>` more opcodes.
+const HINTING_INSTRUCTIONS: [(u8, u8, &str); 63] = [
+    (0x00, 0x05, ""),       // SVTCA, SPVTCA, SFVTCA
+    (0x06, 0x09, "12"),     // SPVTL, SFVTL
+    (0x0A, 0x0B, "vv"),     // SPVFS, SFVFS
+    (0x0C, 0x0C, ">\x21"),  // GPV POP
+    (0x0E, 0x0E, ""),       // SFVTPV
+    (0x0F, 0x0F, "21100"),  // ISECT
+    (0x10, 0x12, "p"),      // SRP0, SRP1, SRP2
+    (0x13, 0x16, "z"),      // SZP0, SZP1, SZP2, SZPS
+    (0x18, 0x19, ""),       // RTG, RTHG
+    (0x1A, 0x1A, "b"),      // SMD
+    (0x1D, 0x1D, "b"),      // SCVTCI
+    (0x1E, 0x1F, "b"),      // SSWCI, SSW
+    (0x27, 0x27, "10"),     // ALIGNPTS
+    (0x29, 0x29, "0"),      // UTP
+    (0x2A, 0x2A, "nf"),     // LOOPCALL
+    (0x2B, 0x2B, "f"),      // CALL
+    (0x2E, 0x2F, "0"),      // MDAP
+    (0x2E, 0x2F, "0"),      // MDAP
+    (0x30, 0x31, ""),       // IUP
+    (0x32, 0x33, "2*"),     // SHP
+    (0x34, 0x35, "o"),      // SHC
+    (0x36, 0x37, "o"),      // SHZ
+    (0x38, 0x38, "2*v"),    // SHPIX
+    (0x39, 0x39, "2*"),     // IP
+    (0x39, 0x39, "2*"),     // IP
+    (0x3A, 0x3B, "1v"),     // MSIRP
+    (0x3C, 0x3C, "1*"),     // ALIGNRP
+    (0x3D, 0x3D, ""),       // RTDG
+    (0x3E, 0x3F, "0c"),     // MIAP
+    (0x3E, 0x3F, "0c"),     // MIAP
+    (0x43, 0x43, "1s>\x3A"), // RS MSIRP
+    (0x44, 0x44, "cv"),     // WCVTP
+    (0x45, 0x45, "sc>\x42"), // RCVT WS
+    (0x46, 0x47, "s2>\x42"), // GC WS
+    (0x48, 0x48, "2v"),     // SCFS
+    (0x49, 0x4A, "s01>\x42"), // MD WS
+    (0x4B, 0x4C, ">\x21"),  // MPPEM, MPS, POP
+    (0x4D, 0x4E, ""),       // FLIPON, FLIPOFF
+    (0x50, 0x55, "svv>\x42"), // LT, LTEQ, GT, GTEQ, EQ, NEQ, WS
+    (0x56, 0x57, "sv>\x42"), // ODD, EVEN, WS
+    (0x5C, 0x5C, "sv>\x42"), // NOT WS
+    (0x5D, 0x5D, "b0b0n"),  // DELTAP1
+    (0x5E, 0x5E, "b"),      // SDB
+    (0x5F, 0x5F, "n"),      // SDS
+    (0x60, 0x63, "svv>\x42"), // ADD, SUB, DIV, MUL, WS
+    (0x64, 0x67, "sv>\x42"), // ABS, NEG, FLOOR, CEILING, WS
+    (0x68, 0x6F, "sv>\x42"), // ROUND, NROUND, WS
+    (0x70, 0x70, "cv"),     // WCVTF
+    (0x71, 0x72, "b0b0n"),  // DELTAP2, DELTAP3
+    (0x73, 0x75, "bcbcn"),  // DELTAC1, DELTAC2, DELTAC3
+    (0x76, 0x77, "b"),      // SROUND, S45ROUND
+    (0x7A, 0x7A, ""),       // ROFF
+    (0x7C, 0x7D, ""),       // RUTG, RDTG
+    (0x80, 0x80, "p*"),     // FLIPPT
+    (0x81, 0x82, "pp"),     // FLIPRGON, FLIPRGOFF
+    (0x86, 0x87, "12"),     // SDPVTL
+    (0x88, 0x88, "sv>\x42"), // GETINFO WS
+    (0x8A, 0x8A, "scv>\x44\x21"), // ROLL WCVTP POP
+    (0x8B, 0x8C, "svv>\x42"), // MAX, MIN, WS
+    (0xC0, 0xDF, "1"),      // MDRP
+    (0xC0, 0xDF, "1"),      // MDRP
+    (0xE0, 0xFF, "1c"),     // MIRP
+    (0xE0, 0xFF, "1c"),     // MIRP
+];
+
+/// A program of `count` instructions chosen at random, for a font made with
+/// [`hinting_font`]. Most, but not all of the points and numbers they ask for
+/// are there.
+pub fn random_program(random: &mut Random, count: usize) -> Vec<u8> {
+    let mut program = Vec::new();
+    let mut zones = [1; 3];
+    for _ in 0..count {
+        let (first, last, operands) = HINTING_INSTRUCTIONS[random.below(HINTING_INSTRUCTIONS.len())];
+        let mut opcode = random.range(i32::from(first), i32::from(last)) as u8;
+        let mut values = Vec::new();
+        let (operands, more) = operands.split_once('>').unwrap_or((operands, ""));
+        for operand in operands.chars() {
+            let value = match operand {
+                '0' | '1' | '2' if zones[operand as usize - 48] == 0 => random.range(0, HINTING_TWILIGHT_POINTS - 1),
+                // The phantom points too.
+                '0' | '1' | '2' | 'p' => random.range(0, HINTING_POINTS + 3),
+                'c' => random.range(0, HINTING_CVTS - 1),
+                's' => random.range(0, HINTING_STORAGE - 1),
+                'n' => random.range(1, 4),
+                'b' => random.range(0, 255),
+                'o' => random.range(0, 1),
+                'f' => random.range(0, 3),
+                'z' => {
+                    let zone = i32::from(random.below(4) != 0);
+                    match opcode {
+                        0x16 => zones = [zone; 3],
+                        _ => zones[usize::from(opcode) - 0x13] = zone,
+                    }
+                    zone
+                }
+                '*' => {
+                    // As many points of the same kind.
+                    let point = values[0];
+                    let count = random.range(1, 3);
+                    values.extend((1..count).map(|i| (point + i) % HINTING_POINTS));
+                    program.extend(push(&[count]));
+                    program.push(0x17);
+                    continue;
+                }
+                _ => match random.below(4) {
+                    0 => [0, 64, 32, -32][random.below(4)],
+                    1 => random.range(-0x8000, 0x7FFF),
+                    _ => random.range(-400, 400),
+                },
+            };
+            values.push(if random.below(60) == 0 { value + 40 } else { value });
+        }
+        // Two exceptions at most.
+        if operands.len() == 5 && operands.ends_with('n') {
+            values[4] = random.range(1, 2);
+        }
+        if values.is_empty() && opcode == 0x2A {
+            opcode = 0x7A;
+        }
+        program.extend(push(&values));
+        program.push(opcode);
+        program.extend(more.bytes());
+    }
+    program
+}
+
+/// The programs of a font that uses all instructions, chosen at random.
+pub fn random_programs(seed: u64, glyphs: usize) -> HintingPrograms {
+    let mut random = Random(seed);
+    let mut font = Vec::new();
+    // Function 0: moves a point if the size is below 30.
+    font.extend(push(&[0]));
+    font.extend([0x2C, 0x4B]);
+    font.extend(push(&[30]));
+    font.extend([0x50, 0x58]);
+    font.extend(push(&[3, 40]));
+    font.extend([0x48, 0x1B]);
+    font.extend(push(&[4, 40]));
+    font.extend([0x48, 0x59, 0x2D]);
+    // Function 1: adds to a stored number until that is above 5.
+    font.extend(push(&[1]));
+    font.push(0x2C);
+    font.extend(push(&[2, 2]));
+    font.push(0x43);
+    font.extend(push(&[1]));
+    font.extend([0x60, 0x42]);
+    font.extend(push(&[-19, 2]));
+    font.push(0x43);
+    font.extend(push(&[5]));
+    font.extend([0x50, 0x78, 0x2D]);
+    // Function 2: calls the others.
+    font.extend(push(&[2]));
+    font.push(0x2C);
+    font.extend(push(&[1, 0]));
+    font.extend([0x2B, 0x2B, 0x2D]);
+    // Function 3: an instruction of the font's own.
+    font.extend(push(&[3]));
+    font.extend([0x2C, 0x91, 0x2D]);
+    font.extend(push(&[0x91]));
+    font.push(0x89);
+    font.extend(random_program(&mut random, 2));
+    font.push(0x2D);
+
+    let mut control_value = Vec::new();
+    // SCANCTRL, SCANTYPE, SCVTCI, SDB, and native ClearType.
+    for (value, opcode) in [(0x1FF, 0x85), (5, 0x8D), (40, 0x1D), (12, 0x5E)] {
+        control_value.extend(push(&[value]));
+        control_value.push(opcode);
+    }
+    for index in 0..4 {
+        control_value.extend(push(&[index, random.range(-300, 300)]));
+        control_value.push(0x44);
+        control_value.extend(push(&[index, random.range(-300, 300)]));
+        control_value.push(0x42);
+    }
+    let glyphs = (0..glyphs)
+        .map(|i| {
+            let mut program = if i % 5 < 3 { vec![] } else { [push(&[4, 3]), vec![0x8E]].concat() };
+            let count = random.range(1, 12) as usize;
+            program.extend(random_program(&mut random, count));
+            program
+        })
+        .collect();
+    HintingPrograms { font, control_value, glyphs }
+}
+
+/// Fonts whose instructions were chosen at random. The second has the name of
+/// a font FreeType treats in its own way (`Face::is_tricky`).
+pub fn hinting_fonts() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("hinting.ttf", hinting_font("Face Test Hinting", &random_programs(0x2468_ACE0_1357_9BDF, 999))),
+        ("hinting-tricky.ttf", hinting_font("MingLiU", &random_programs(0x0F1E_2D3C_4B5A_6978, 400))),
+    ]
 }
 
 fn sfnt_tag(tag: &[u8; 4]) -> u32 {

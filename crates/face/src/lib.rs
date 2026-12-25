@@ -23,8 +23,10 @@
 //! where a glyph is loaded scaled), y going up, outlines as points with
 //! tags in an [`Outline`].
 //!
-//! Glyphs are never fitted to the pixel grid: there is no hinting, and
-//! there are no bitmap fonts.
+//! [`Face::load_glyph_hinted`] fits the glyphs of TrueType fonts to the pixel
+//! grid by running their instructions, as FreeType's interpreter version 40
+//! does. The hints of Type 1 and CFF fonts are not applied, and there are no
+//! bitmap fonts.
 
 mod cff;
 mod cff2;

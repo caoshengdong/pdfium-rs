@@ -192,17 +192,17 @@ impl<'a> Parser<'a> {
                         self.pos = p.pos;
                         return false;
                     }
+                    // FreeType does not look at the character after a
+                    // string.
                     cur = p.pos;
-                    continue;
                 }
                 b'<' => {
                     let mut p = self.sub(cur, self.limit);
                     if !p.skip_string() {
-                        self.pos = p.pos;
+                        self.pos = (p.pos + 1).min(self.limit);
                         return false;
                     }
                     cur = p.pos;
-                    continue;
                 }
                 b'%' => {
                     while cur < self.limit && self.d[cur] != b'\r' && self.d[cur] != b'\n' {
@@ -214,15 +214,18 @@ impl<'a> Parser<'a> {
             }
             cur += 1;
         }
-        self.pos = cur;
+        self.pos = cur.min(self.limit);
         ok
     }
 
     /// `ps_parser_skip_PS_token`. Sets `error` where a token cannot start;
     /// the cursor then stays where it is.
     fn skip_token(&mut self) {
-        self.skip_spaces();
+        // A delimiter that cannot start a token is an error only where no
+        // space comes before it.
         let start = self.pos;
+        self.skip_spaces();
+        self.error = false;
         let Some(c) = self.peek() else {
             return;
         };
@@ -261,23 +264,8 @@ impl<'a> Parser<'a> {
         if self.pos > self.limit {
             self.pos = self.limit;
         }
-        if !ok || (self.pos < self.limit && self.pos == start) {
-            self.error = true;
-        }
-    }
-
-    /// `skip_token` for a reader that goes on after a stray delimiter:
-    /// always moves forward.
-    fn skip_token_lenient(&mut self) {
-        let before = self.pos;
-        self.error = false;
-        self.skip_token();
-        if self.error {
-            self.error = false;
-            if self.pos == before {
-                self.pos += 1;
-            }
-        }
+        // An error of a token before this one is forgotten.
+        self.error = !ok || (self.pos < self.limit && self.pos == start);
     }
 
     /// `ps_parser_to_token`.
@@ -716,6 +704,27 @@ fn token_bytes<'a>(d: &'a [u8], t: &Token) -> &'a [u8] {
     d.get(t.start..t.limit).unwrap_or(&[])
 }
 
+/// A string or a name, taken as it is written: no escapes. Anything else
+/// is an error.
+fn parse_string(parser: &mut Parser) -> Option<Vec<u8>> {
+    let d = parser.d;
+    let s = parser.to_token().and_then(|t| match t.kind {
+        TokenType::Key => d.get(t.start + 1..t.limit),
+        TokenType::String => d.get(t.start + 1..t.limit - 1),
+        _ => None,
+    });
+    parser.error = s.is_none();
+    s.map(<[u8]>::to_vec)
+}
+
+/// The value of an entry that has one value in a font without a blend.
+/// Anything but an array is taken for one.
+fn parse_scalar(parser: &mut Parser) -> Option<Token> {
+    let token = parser.to_token().filter(|t| t.kind != TokenType::Array);
+    parser.error = token.is_none();
+    token
+}
+
 impl Type1Font {
     fn empty() -> Self {
         Self {
@@ -729,7 +738,8 @@ impl Type1Font {
             underline_thickness: 0,
             fs_type: None,
             font_bbox: [0; 4],
-            font_matrix: FixedMatrix::IDENTITY,
+            // A font that does not say how it is scaled has empty glyphs.
+            font_matrix: FixedMatrix { xx: 0, yx: 0, xy: 0, yy: 0 },
             font_offset: Vector::default(),
             units_per_em: 0,
             encoding_type: EncodingType::None,
@@ -762,10 +772,10 @@ impl Type1Font {
 
         let mut font = Type1Font::empty();
         let mut loader = Loader::default();
-        font.parse_dict(&mut loader, base);
+        font.parse_dict(&mut loader, base)?;
 
         let private = get_private_dict(data, in_pfb, base)?;
-        font.parse_dict(&mut loader, &private);
+        font.parse_dict(&mut loader, &private)?;
 
         // Multiple master fonts with intermediate designs are not handled:
         // the number of designs must be two to the number of axes. A font
@@ -814,8 +824,9 @@ impl Type1Font {
     }
 
     /// `parse_dict`: walks the tokens of a dictionary and reads the entries
-    /// it knows.
-    fn parse_dict(&mut self, loader: &mut Loader, d: &[u8]) {
+    /// it knows. `None` for an error FreeType does not open the font with.
+    /// What it calls "ignored" errors leave `parser.error` unset.
+    fn parse_dict(&mut self, loader: &mut Loader, d: &[u8]) -> Option<()> {
         let mut parser = Parser::new(d);
         parser.skip_spaces();
         let mut have_integer = false;
@@ -836,7 +847,7 @@ impl Type1Font {
                 parser.pos += 13;
             } else if c.is_ascii_digit() {
                 start_binary = cur;
-                parser.skip_token_lenient();
+                parser.skip_token();
                 have_integer = true;
             } else if have_integer
                 && cur + 6 < parser.limit
@@ -844,15 +855,15 @@ impl Type1Font {
             {
                 // Binary data outside of Subrs and CharStrings: skip it.
                 parser.pos = start_binary;
-                if read_binary_data(&mut parser).is_none() {
-                    parser.pos = cur;
-                    parser.skip_token_lenient();
-                }
+                read_binary_data(&mut parser)?;
                 have_integer = false;
             } else if c == b'/' && cur + 2 < parser.limit {
                 parser.pos = cur + 1;
                 let name_start = parser.pos;
-                parser.skip_token_lenient();
+                parser.skip_token();
+                if parser.error {
+                    return None;
+                }
                 let name_end = parser.pos.max(name_start);
                 let name = &d[name_start..name_end.min(d.len())];
                 if !name.is_empty() && name.len() < 22 && parser.pos < parser.limit {
@@ -860,11 +871,15 @@ impl Type1Font {
                 }
                 have_integer = false;
             } else {
-                parser.skip_token_lenient();
+                parser.skip_token();
                 have_integer = false;
+            }
+            if parser.error {
+                return None;
             }
             parser.skip_spaces();
         }
+        Some(())
     }
 
     /// `t1_load_keyword` and the callbacks of the keyword table.
@@ -875,10 +890,12 @@ impl Type1Font {
         let dict = match name {
             b"FullName" | b"FamilyName" | b"Weight" | b"ItalicAngle" | b"isFixedPitch" | b"UnderlinePosition"
             | b"UnderlineThickness" | b"FSType" | b"FontName" | b"FontBBox" | b"FontMatrix" | b"Encoding"
-            | b"BlendDesignPositions" | b"BlendDesignMap" | b"BlendAxisTypes" | b"WeightVector" => FONTDICT,
+            | b"BlendDesignPositions" | b"BlendDesignMap" | b"BlendAxisTypes" | b"WeightVector" | b"version" | b"Notice"
+            | b"PaintType" | b"FontType" | b"StrokeWidth" => FONTDICT,
             b"lenIV" | b"Subrs" | b"CharStrings" | b"BuildCharArray" | b"lenBuildCharArray" | b"BlueValues"
             | b"OtherBlues" | b"FamilyBlues" | b"FamilyOtherBlues" | b"BlueScale" | b"BlueShift" | b"BlueFuzz"
-            | b"StdHW" | b"StdVW" | b"StemSnapH" | b"StemSnapV" | b"ForceBold" => PRIVATE,
+            | b"StdHW" | b"StdVW" | b"StemSnapH" | b"StemSnapV" | b"ForceBold" | b"UniqueID" | b"LanguageGroup"
+            | b"password" | b"RndStemUp" | b"ExpansionFactor" | b"MinFeature" => PRIVATE,
             b"Private" => FONTDICT | PRIVATE,
             _ => return,
         };
@@ -898,34 +915,25 @@ impl Type1Font {
         match name {
             b"Private" => loader.private_seen = true,
 
-            b"FullName" | b"FamilyName" | b"Weight" => {
-                // A string, taken as it is written: no escapes.
-                if let Some(t) = parser.to_token()
-                    && t.kind == TokenType::String
-                    && t.limit >= t.start + 2
-                {
-                    let s = d[t.start + 1..t.limit - 1].to_vec();
+            b"FullName" | b"FamilyName" | b"Weight" | b"version" | b"Notice" => {
+                if let Some(s) = parse_string(parser) {
                     match name {
                         b"FullName" => self.full_name = Some(s),
                         b"FamilyName" => self.family_name = Some(s),
-                        _ => self.weight = Some(s),
-                    }
-                }
-            }
-            b"FontName" => {
-                if let Some(t) = parser.to_token() {
-                    match t.kind {
-                        TokenType::Key => self.font_name = Some(d[t.start + 1..t.limit].to_vec()),
-                        TokenType::String if t.limit >= t.start + 2 => {
-                            self.font_name = Some(d[t.start + 1..t.limit - 1].to_vec());
-                        }
+                        b"Weight" => self.weight = Some(s),
                         _ => {}
                     }
                 }
             }
+            b"FontName" => {
+                if let Some(s) = parse_string(parser) {
+                    self.font_name = Some(s);
+                }
+            }
             b"ItalicAngle" | b"UnderlinePosition" | b"UnderlineThickness" | b"FSType" | b"lenIV"
-            | b"lenBuildCharArray" => {
-                if let Some(t) = parser.to_token() {
+            | b"lenBuildCharArray" | b"UniqueID" | b"LanguageGroup" | b"password" | b"PaintType" | b"FontType"
+            | b"StrokeWidth" | b"ExpansionFactor" => {
+                if let Some(t) = parse_scalar(parser) {
                     let v = parser.sub(t.start, t.limit).to_int_raw();
                     match name {
                         b"ItalicAngle" => self.italic_angle = v,
@@ -933,12 +941,15 @@ impl Type1Font {
                         b"UnderlineThickness" => self.underline_thickness = v as u16,
                         b"FSType" => self.fs_type = Some(v as u16),
                         b"lenIV" => self.len_iv = v,
-                        _ => self.len_buildchar = usize::try_from(v).unwrap_or(0).min(4096),
+                        b"lenBuildCharArray" => self.len_buildchar = usize::try_from(v).unwrap_or(0).min(4096),
+                        _ => {}
                     }
                 }
             }
-            b"isFixedPitch" => {
-                if let Some(t) = parser.to_token() {
+            b"isFixedPitch" | b"RndStemUp" => {
+                if let Some(t) = parse_scalar(parser)
+                    && name == b"isFixedPitch"
+                {
                     self.is_fixed_pitch = token_bytes(d, &t).starts_with(b"true");
                 }
             }
@@ -965,11 +976,10 @@ impl Type1Font {
     /// multiple master font four arrays with a number for each design.
     fn parse_font_bbox(&mut self, loader: &mut Loader, parser: &mut Parser) {
         let Some(token) = parser.to_token() else {
+            parser.error = true;
             return;
         };
-        if token.kind != TokenType::Array {
-            return;
-        }
+        parser.error = false;
         // An array of arrays?
         let mut inner = parser.sub(token.start + 1, token.limit.saturating_sub(1));
         let nested = inner.to_token().is_some_and(|t| t.kind == TokenType::Array);
@@ -979,6 +989,8 @@ impl Type1Font {
                 && v.len() == 4
             {
                 self.font_bbox = [round_fix(v[0]), round_fix(v[1]), round_fix(v[2]), round_fix(v[3])];
+            } else {
+                parser.error = true;
             }
             return;
         }
@@ -992,7 +1004,10 @@ impl Type1Font {
             p.skip_spaces();
             match p.to_fixed_array(n, 0) {
                 Some(v) if v.len() == n => columns.push(v),
-                _ => return,
+                _ => {
+                    parser.error = true;
+                    return;
+                }
             }
         }
         let bboxes: Vec<[i64; 4]> = (0..n)
@@ -1009,14 +1024,10 @@ impl Type1Font {
     /// `t1_parse_font_matrix`.
     fn parse_font_matrix(&mut self, parser: &mut Parser) {
         parser.skip_spaces();
-        let Some(mut temp) = parser.to_fixed_array(6, 3) else {
-            return;
-        };
-        if temp.len() < 6 {
-            return;
-        }
-        let temp_scale = temp[3].abs();
-        if temp_scale == 0 {
+        let mut temp = parser.to_fixed_array(6, 3).unwrap_or_default();
+        let temp_scale = temp.get(3).map_or(0, |v| v.abs());
+        if temp.len() < 6 || temp_scale == 0 {
+            parser.error = true;
             return;
         }
         // The atypical case: the units per em come from the matrix.
@@ -1039,6 +1050,7 @@ impl Type1Font {
         let d = parser.d;
         parser.skip_spaces();
         let Some(c) = parser.peek() else {
+            parser.error = true;
             return;
         };
 
@@ -1091,6 +1103,7 @@ impl Type1Font {
                         let v = parser.to_int();
                         parser.skip_spaces();
                         if parser.pos == cur {
+                            parser.error = true;
                             return;
                         }
                         v
@@ -1098,23 +1111,31 @@ impl Type1Font {
                     let cur = parser.pos;
                     if cur + 2 < parser.limit && d[cur] == b'/' && n < count {
                         parser.pos = cur + 1;
-                        parser.skip_token_lenient();
-                        if parser.pos >= parser.limit {
+                        parser.skip_token();
+                        if parser.pos >= parser.limit || parser.error {
                             return;
                         }
                         let name = &d[cur + 1..parser.pos];
-                        if n < array_size as i64
-                            && let Some(slot) = usize::try_from(charcode).ok().and_then(|i| loader.encoding_names.get_mut(i))
-                        {
+                        if n < array_size as i64 {
+                            // A code outside of the array is an error.
+                            let slot = usize::try_from(charcode).ok().and_then(|i| loader.encoding_names.get_mut(i));
+                            let Some(slot) = slot else {
+                                parser.error = true;
+                                return;
+                            };
                             *slot = Some(name.to_vec());
                         }
                         n += 1;
                     } else if only_immediates {
                         // Not a Type 1 encoding; stop rather than loop.
+                        parser.error = true;
                         return;
                     }
                 } else {
-                    parser.skip_token_lenient();
+                    parser.skip_token();
+                    if parser.error {
+                        return;
+                    }
                 }
                 parser.skip_spaces();
             }
@@ -1157,16 +1178,38 @@ impl Type1Font {
         parser.skip_spaces();
         // An empty array.
         if parser.peek() == Some(b'[') {
-            parser.skip_token_lenient();
+            parser.skip_token();
+            parser.skip_spaces();
+            if parser.peek() != Some(b']') {
+                parser.error = true;
+            }
             return;
         }
         let num_subrs = parser.to_int();
         if num_subrs < 0 {
+            parser.error = true;
             return;
         }
+        let pos_before_array = parser.pos;
         // Position the parser right before the `dup' of the first subr.
-        parser.skip_token_lenient(); // `array'
+        parser.skip_token(); // `array'
+        if parser.error {
+            return;
+        }
         parser.skip_spaces();
+        // A subroutine certainly needs more than 8 bytes. An array that
+        // cannot be full is one of a subsetted font which has kept the
+        // numbers of the subroutines it has left: then only those count.
+        // In any other font a number the font leaves out is an empty
+        // subroutine.
+        let room = (parser.limit - pos_before_array) >> 3;
+        let declared = usize::try_from(num_subrs).unwrap_or(usize::MAX);
+        let is_sparse = declared > room;
+        let max_subrs = declared.min(room);
+        let mut count = 0usize;
+        if !loader.subrs_done && !is_sparse {
+            self.subrs = vec![Some((0, 0)); max_subrs];
+        }
 
         // The format is simple: `dup index size RD data NP'.
         loop {
@@ -1174,17 +1217,20 @@ impl Type1Font {
             if parser.pos + 4 >= parser.limit || !d[parser.pos..].starts_with(b"dup") {
                 break;
             }
-            parser.skip_token_lenient(); // `dup'
+            parser.skip_token(); // `dup'
             let idx = parser.to_int();
             let Some((base, size)) = read_binary_data(parser) else {
                 return;
             };
             // The binary string is followed by one token, e.g. `NP' (bound
             // to `noaccess put'), or by the two tokens `noaccess' and `put'.
-            parser.skip_token_lenient();
+            parser.skip_token();
+            if parser.error {
+                return;
+            }
             parser.skip_spaces();
             if parser.pos + 4 < parser.limit && d[parser.pos..].starts_with(b"put") {
-                parser.skip_token_lenient();
+                parser.skip_token();
                 parser.skip_spaces();
             }
 
@@ -1192,17 +1238,16 @@ impl Type1Font {
             if loader.subrs_done {
                 continue;
             }
-            // A subsetted font may keep the numbers of the subroutines it
-            // has left; they are kept by number.
-            let Ok(idx) = usize::try_from(idx) else {
-                continue;
+            let slot = usize::try_from(idx).ok().filter(|&i| i < if is_sparse { MAX_SUBRS } else { max_subrs });
+            let Some(idx) = slot.filter(|_| count < max_subrs) else {
+                parser.error = true;
+                return;
             };
-            if idx >= MAX_SUBRS {
-                continue;
-            }
+            count += usize::from(is_sparse);
             // Some fonts define empty subr records; they are kept as such.
             let Some(range) = self.add_code(&d[base..base + size], 0) else {
-                continue;
+                parser.error = true;
+                return;
             };
             if idx >= self.subrs.len() {
                 self.subrs.resize(idx + 1, None);
@@ -1219,8 +1264,13 @@ impl Type1Font {
         // Some fonts like Optima-Oblique not only define the /CharStrings
         // array but access it also.
         if num_glyphs <= 0 {
+            parser.error = num_glyphs < 0;
             return;
         }
+        // A glyph certainly needs more than 8 bytes. There is room for a few
+        // glyphs more than the font announces.
+        let max_glyphs = usize::try_from(num_glyphs).unwrap_or(0).min((parser.limit - parser.pos) >> 3) + 1 + 5;
+        let max_glyphs = max_glyphs.min(MAX_GLYPHS);
 
         let mut names: Vec<Vec<u8>> = Vec::new();
         let mut codes: Vec<(u32, u32)> = Vec::new();
@@ -1249,29 +1299,33 @@ impl Type1Font {
                 }
             }
 
-            parser.skip_token_lenient();
+            parser.skip_token();
             if parser.pos >= parser.limit {
-                break;
+                parser.error = true;
+            }
+            if parser.error {
+                return;
             }
 
             if d[cur] == b'/' {
                 if cur + 2 >= parser.limit {
-                    break;
+                    parser.error = true;
+                    return;
                 }
                 let name = &d[cur + 1..parser.pos];
                 let Some((base, size)) = read_binary_data(parser) else {
-                    // Without its data this is not a glyph; what was read
-                    // so far stays.
-                    break;
+                    return;
                 };
                 // For some non-standard fonts like `Optima', which provide
                 // different outlines depending on the resolution, it is
                 // possible to get here twice.
-                if loader.charstrings_done || n >= MAX_GLYPHS {
+                if loader.charstrings_done {
                     continue;
                 }
-                let Some(range) = self.add_code(&d[base..base + size], 1) else {
-                    continue;
+                let range = if n < max_glyphs { self.add_code(&d[base..base + size], 1) } else { None };
+                let Some(range) = range else {
+                    parser.error = true;
+                    return;
                 };
                 if name == b".notdef" {
                     notdef_index = Some(n);
@@ -1282,7 +1336,11 @@ impl Type1Font {
             }
         }
 
-        if n == 0 || loader.charstrings_done {
+        if loader.charstrings_done {
+            return;
+        }
+        if n == 0 {
+            parser.error = true;
             return;
         }
         loader.charstrings_done = true;
@@ -1389,15 +1447,21 @@ fn read_pfb_tag(d: &[u8], pos: usize) -> Option<(u16, usize, usize)> {
 /// `read_binary_data`: `size RD data` (or `size -| data`); gives where the
 /// data starts and its size, and leaves the cursor after it.
 fn read_binary_data(parser: &mut Parser) -> Option<(usize, usize)> {
+    let range = binary_data_range(parser);
+    parser.error |= range.is_none();
+    range
+}
+
+fn binary_data_range(parser: &mut Parser) -> Option<(usize, usize)> {
     parser.skip_spaces();
     if !parser.peek().is_some_and(|c| c.is_ascii_digit()) {
         return None;
     }
     let s = parser.to_int();
-    parser.skip_token_lenient(); // `RD' or `-|' or something else
+    parser.skip_token(); // `RD' or `-|' or something else
     // There is only one whitespace character after the `RD' or `-|' token.
     let base = parser.pos + 1;
-    if s >= 0 && base <= parser.limit && (s as usize) < parser.limit - base {
+    if s >= 0 && base <= parser.limit && (s as usize) < parser.limit - base && !parser.error {
         parser.pos = base + s as usize;
         return Some((base, s as usize));
     }
@@ -1412,12 +1476,12 @@ fn get_private_dict(data: &[u8], in_pfb: bool, base: &[u8]) -> Option<Vec<u8>> {
         private = Vec::new();
         let mut pos = 6 + base.len();
         while let Some((0x8002, size, start)) = read_pfb_tag(data, pos) {
-            // A segment that is cut short gives what is there.
-            let end = start.saturating_add(size).min(data.len());
-            private.extend_from_slice(data.get(start..end)?);
-            if end < start.saturating_add(size) {
+            // A segment that is cut short does not count.
+            let end = start.saturating_add(size);
+            let Some(segment) = data.get(start..end) else {
                 break;
-            }
+            };
+            private.extend_from_slice(segment);
             pos = end;
         }
         if private.is_empty() {
@@ -1538,9 +1602,11 @@ fn allocate_blend(loader: &mut Loader, num_designs: usize, num_axis: usize) -> b
 fn parse_blend_axis_types(loader: &mut Loader, parser: &mut Parser) {
     let d = parser.d;
     let Some((tokens, count)) = parser.to_token_array(MAX_MM_AXIS) else {
+        parser.error = false;
         return;
     };
     if count == 0 || count > MAX_MM_AXIS || !allocate_blend(loader, 0, count) {
+        parser.error = true;
         return;
     }
     let mut names = Vec::new();
@@ -1550,6 +1616,7 @@ fn parse_blend_axis_types(loader: &mut Loader, parser: &mut Parser) {
             name = &name[1..];
         }
         if name.is_empty() {
+            parser.error = true;
             return;
         }
         names.push(name.to_vec());
@@ -1561,9 +1628,11 @@ fn parse_blend_axis_types(loader: &mut Loader, parser: &mut Parser) {
 /// `/BlendDesignPositions [[0 0][1 0][0 1][1 1]]`.
 fn parse_blend_design_positions(loader: &mut Loader, parser: &mut Parser) {
     let Some((design_tokens, num_designs)) = parser.to_token_array(MAX_MM_DESIGNS) else {
+        parser.error = false;
         return;
     };
     if num_designs == 0 || num_designs > MAX_MM_DESIGNS {
+        parser.error = true;
         return;
     }
     let mut design_pos: Vec<Vec<i64>> = Vec::new();
@@ -1571,17 +1640,21 @@ fn parse_blend_design_positions(loader: &mut Loader, parser: &mut Parser) {
     for (n, token) in design_tokens.iter().enumerate() {
         let mut p = parser.sub(token.start, token.limit);
         let Some((axis_tokens, n_axis)) = p.to_token_array(MAX_MM_AXIS) else {
+            parser.error = true;
             return;
         };
         if n == 0 {
             if n_axis == 0 || n_axis > MAX_MM_AXIS {
+                parser.error = true;
                 return;
             }
             num_axis = n_axis;
             if !allocate_blend(loader, num_designs, num_axis) {
+                parser.error = true;
                 return;
             }
         } else if n_axis != num_axis {
+            parser.error = true;
             return;
         }
         design_pos.push(axis_tokens.iter().map(|t| parser.sub(t.start, t.limit).to_fixed(0)).collect());
@@ -1593,18 +1666,22 @@ fn parse_blend_design_positions(loader: &mut Loader, parser: &mut Parser) {
 /// `/BlendDesignMap [[[50 0][1450 1]][[50 0][1450 1]]]`.
 fn parse_blend_design_map(loader: &mut Loader, parser: &mut Parser) {
     let Some((axis_tokens, num_axis)) = parser.to_token_array(MAX_MM_AXIS) else {
+        parser.error = false;
         return;
     };
     if num_axis == 0 || num_axis > MAX_MM_AXIS || !allocate_blend(loader, 0, num_axis) {
+        parser.error = true;
         return;
     }
     let mut maps = Vec::new();
     for token in &axis_tokens {
         let mut p = parser.sub(token.start, token.limit);
         let Some((point_tokens, num_points)) = p.to_token_array(MAX_MM_MAP_POINTS) else {
+            parser.error = true;
             return;
         };
         if num_points == 0 || num_points > MAX_MM_MAP_POINTS {
+            parser.error = true;
             return;
         }
         let mut map = DesignMap::default();
@@ -1622,16 +1699,20 @@ fn parse_blend_design_map(loader: &mut Loader, parser: &mut Parser) {
 /// `parse_weight_vector`: `/WeightVector [0.3158 0.1349 0.3849 0.1644]`.
 fn parse_weight_vector(loader: &mut Loader, parser: &mut Parser) {
     let Some((tokens, num_designs)) = parser.to_token_array(MAX_MM_DESIGNS) else {
+        parser.error = false;
         return;
     };
     if num_designs == 0 || num_designs > MAX_MM_DESIGNS {
+        parser.error = true;
         return;
     }
     if !loader.blend_allocated || loader.blend.num_designs == 0 {
         if !allocate_blend(loader, num_designs, 0) {
+            parser.error = true;
             return;
         }
     } else if loader.blend.num_designs != num_designs {
+        parser.error = true;
         return;
     }
     loader.blend.default_weight_vector =
@@ -1644,16 +1725,33 @@ fn parse_weight_vector(loader: &mut Loader, parser: &mut Parser) {
 /// `/StdHW [[17 140 17 160]]` or `/BlueScale [0.03963 0.03963 0.03963 0.03963]`.
 /// Entries of the ordinary Private dictionary are not wanted here.
 fn parse_blend_private(loader: &mut Loader, parser: &mut Parser, name: &[u8]) {
-    let n = loader.blend.num_designs;
-    if !loader.blend_allocated || n == 0 {
-        return;
-    }
+    let n = if loader.blend_allocated { loader.blend.num_designs } else { 0 };
     let d = parser.d;
-    let mut look = *parser;
-    let Some((tokens, count)) = look.to_token_array(64) else {
+    let scalar = matches!(name, b"BlueScale" | b"BlueShift" | b"BlueFuzz" | b"ForceBold");
+    if scalar {
+        // `ps_parser_load_field`: an array is an error in a font without a
+        // blend.
+        let start = parser.pos;
+        let token = parser.to_token();
+        parser.error = match &token {
+            None => true,
+            Some(t) => t.kind == TokenType::Array && n == 0,
+        };
+        if parser.error || token.is_none_or(|t| t.kind != TokenType::Array) {
+            return;
+        }
+        parser.pos = start;
+    }
+    // `ps_parser_load_field_table`: what is not an array is ignored.
+    let array = parser.to_token_array(64);
+    parser.error = false;
+    let Some((tokens, count)) = array else {
         return;
     };
-    let scalar = matches!(name, b"BlueScale" | b"BlueShift" | b"BlueFuzz" | b"ForceBold");
+    if n == 0 {
+        return;
+    }
+    let look = *parser;
     let number = |t: &Token| -> i64 {
         let s = token_bytes(d, t);
         if s.starts_with(b"true") {
@@ -1860,7 +1958,7 @@ mod tests {
 
     #[test]
     fn tokens() {
-        let mut p = Parser::new(b"/Name (a (nested) \\) string) [1 [2 3] 4] {proc {x} (})} <48 65> << >> end");
+        let mut p = Parser::new(b"/Name (a (nested) \\) string) [1 [2 3] 4] {proc {x} (}) } <48 65> << >> end");
         let kinds: Vec<TokenType> = std::iter::from_fn(|| p.to_token()).map(|t| t.kind).collect();
         assert_eq!(
             kinds,
@@ -1878,13 +1976,14 @@ mod tests {
         let mut p = Parser::new(b"[[0 0][1 0] [0 1]\n[1 1]]");
         let (tokens, count) = p.to_token_array(16).unwrap();
         assert_eq!((tokens.len(), count), (4, 4));
+        // In a procedure the character after a string is passed over.
+        assert!(Parser::new(b"{(x)}").to_token().is_none());
+        assert!(Parser::new(b"{(x)}}").to_token().is_some());
         // A stray delimiter is an error, and does not move the cursor.
         let mut p = Parser::new(b") x");
         p.skip_token();
         assert!(p.error);
         assert_eq!(p.pos, 0);
-        p.skip_token_lenient();
-        assert_eq!(p.pos, 1);
     }
 
     #[test]

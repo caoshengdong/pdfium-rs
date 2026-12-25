@@ -1,0 +1,22 @@
+[package]
+name = "pdfium-rs-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's renderer (core/fpdfapi/render)."
+
+[lib]
+name = "fpdf_render"
+
+[dependencies]
+fxcrt = { workspace = true }
+fxge = { workspace = true }
+fxcodec = { workspace = true }
+parser = { workspace = true }
+font = { workspace = true }
+page = { workspace = true }
+fpdfdoc = { workspace = true }
+
+[lints]
+workspace = true

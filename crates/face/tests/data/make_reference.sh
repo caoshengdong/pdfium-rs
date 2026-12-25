@@ -14,6 +14,12 @@
 #   ft-system/manifest.txt where each of those fonts is, with its size and a
 #                          checksum: a test leaves out a font that is not
 #                          there or is another version
+#   hinting.txt            checksums of the glyphs of these and other
+#                          TrueType fonts as their instructions fit them to
+#                          the pixel grid (hinted.c), and of the fonts with
+#                          random instructions the tests make
+#   opened.txt             which damaged copies of these fonts FreeType opens
+#                          (opened.c)
 #
 # It needs a C compiler, FreeType with its headers (here: Homebrew's, found
 # with pkg-config) and cargo. Run it from anywhere:
@@ -98,3 +104,49 @@ system stheiti-light-1    1 "$S/STHeiti Light.ttc"                     # CJK, Tr
 system sfns               0 "$S/SFNS.ttf"                              # variable TrueType (gvar)
 system skia               0 "$S/Supplemental/Skia.ttf"                 # variable TrueType (gvar), Apple's first
 system sfindia-ttc-0      0 "$S/SFIndia.ttc"                           # variable OpenType with CFF2 outlines, collection
+
+# Glyphs hinted by the font's instructions.
+cc -O1 -o "$work/hinted" "$here/hinted.c" $(pkg-config --cflags --libs freetype2)
+hinting=$here/hinting.txt
+printf '# FreeType %s, interpreter version 40\n# "font", key, face index, size, FNV-1a of the file, path\n' \
+  "$("$work/ftver")" > "$hinting"
+printf '# width, height, matrix, pedantic, glyphs, failed ones, checksum\n' >> "$hinting"
+hinted() {
+  key=$1; index=$2; path=$3; shown=${4:-$3}
+  [ -f "$path" ] || { echo "missing: $path" >&2; return 0; }
+  printf 'font\t%s\t%s\t%s\t%s\n' "$key" "$index" "$("$work/fnv" "$path")" "$shown" >> "$hinting"
+  "$work/hinted" "$path" "$index" >> "$hinting"
+}
+hinted hinting        0 "$work/hinting.ttf" -
+hinted hinting-tricky 0 "$work/hinting-tricky.ttf" -
+hinted synthetic      0 "$work/synthetic.ttf" -
+resources=../fxge/tests/resources/fonts
+for name in roboto Ahem; do
+  hinted "$name" 0 "$here/../../$resources/$name.ttf" "$resources/$name.ttf"
+done
+hinted arial           0 "$S/Supplemental/Arial.ttf"
+hinted times-new-roman 0 "$S/Supplemental/Times New Roman.ttf"
+hinted georgia         0 "$S/Supplemental/Georgia.ttf"
+hinted verdana-bold    0 "$S/Supplemental/Verdana Bold.ttf"
+hinted courier-new     0 "$S/Supplemental/Courier New.ttf"
+hinted trebuchet       0 "$S/Supplemental/Trebuchet MS.ttf"
+hinted comic-sans      0 "$S/Supplemental/Comic Sans MS.ttf"
+hinted wingdings       0 "$S/Supplemental/Wingdings.ttf"
+hinted tahoma          0 "$S/Supplemental/Tahoma.ttf"
+hinted arial-unicode   0 "$S/Supplemental/Arial Unicode.ttf"
+hinted zapfino         0 "$S/Supplemental/Zapfino.ttf"
+hinted geneva          0 "$S/Geneva.ttf"
+hinted monaco          0 "$S/Monaco.ttf"
+hinted helvetica-ttc-1 1 "$S/Helvetica.ttc"
+hinted menlo-ttc-2     2 "$S/Menlo.ttc"
+hinted stheiti-light-1 1 "$S/STHeiti Light.ttc"
+
+# Damaged fonts: the name, the number of copies, a bit for each and a checksum.
+cc -O1 -o "$work/opened" "$here/opened.c" $(pkg-config --cflags --libs freetype2)
+opened=$here/opened.txt
+printf '# FreeType %s\n# font, copies, which of them open, checksum\n' "$("$work/ftver")" > "$opened"
+for f in "$work"/synthetic.ttf "$work"/synthetic.otf "$work"/hinting.ttf "$fonts"/*.cff "$fonts"/*.pfb \
+  "$here/../../$resources"/*.ttf; do
+  printf '%s\t240\t' "$(basename "$f")" >> "$opened"
+  "$work/opened" "$f" 240 >> "$opened"
+done

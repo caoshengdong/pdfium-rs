@@ -79,11 +79,6 @@ impl Index {
         Some(index)
     }
 
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> u32 {
-        self.count
-    }
-
     fn offset(&self, d: &[u8], i: u32) -> Option<usize> {
         let size = usize::from(self.off_size);
         let pos = self.offsets.checked_add(i as usize * size)?;
@@ -91,21 +86,74 @@ impl Index {
         Some(b.iter().fold(0usize, |acc, &x| (acc << 8) | usize::from(x)))
     }
 
-    /// Object `i`. Offsets that go backwards or beyond the data give an
-    /// empty object rather than an error.
+    /// `cff_index_access_element`: object `i`. Offsets that go backwards
+    /// give an empty object rather than an error, and an object may go on
+    /// beyond the INDEX, to the end of the data.
     pub(crate) fn get<'a>(&self, d: &'a [u8], i: u32) -> Option<&'a [u8]> {
         if i >= self.count {
             return None;
         }
         let off1 = self.offset(d, i)?;
-        let mut off2 = self.offset(d, i + 1)?;
-        if off2 > self.data_size + 1 {
-            off2 = self.data_size + 1;
+        // An end of zero is one that is missing: the next one counts.
+        let mut element = i + 1;
+        let mut off2 = self.offset(d, element)?;
+        while off1 != 0 && off2 == 0 && element < self.count {
+            element += 1;
+            off2 = self.offset(d, element)?;
         }
+        off2 = off2.min(d.len() - self.data);
         if off1 == 0 || off2 <= off1 {
             return Some(&[]);
         }
-        Some(d.get(self.data + off1..self.data + off2).unwrap_or(&[]))
+        d.get(self.data + off1..self.data + off2)
+    }
+}
+
+/// An INDEX as `cff_index_get_pointers` reads it, which does it for strings
+/// and subroutines: every object begins where the one before it ends.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ObjectTable {
+    index: Index,
+    /// The ends of the objects of an INDEX with damaged offsets.
+    ends: Option<Vec<usize>>,
+}
+
+impl ObjectTable {
+    pub(crate) fn new(d: &[u8], index: Index) -> Self {
+        let mut end = 0;
+        let mut ordered = index.count == 0 || index.offset(d, 0) == Some(1);
+        let mut ends = Vec::new();
+        for i in 1..=index.count {
+            // An offset of zero is taken for a very large one.
+            let next = match index.offset(d, i).unwrap_or(0) {
+                0 => usize::MAX,
+                v => v - 1,
+            };
+            let valid = next.max(end).min(index.data_size);
+            if ordered && valid != next {
+                ordered = false;
+                ends = (1..i).filter_map(|k| Some(index.offset(d, k)?.saturating_sub(1))).collect();
+            }
+            if !ordered {
+                ends.push(valid);
+            }
+            end = valid;
+        }
+        Self { index, ends: (!ordered).then_some(ends) }
+    }
+
+    pub(crate) fn count(&self) -> u32 {
+        self.index.count
+    }
+
+    pub(crate) fn get<'a>(&self, d: &'a [u8], i: u32) -> Option<&'a [u8]> {
+        let Some(ends) = &self.ends else {
+            return self.index.get(d, i);
+        };
+        let end = *ends.get(i as usize)?;
+        let start = if i == 0 { 0 } else { ends[i as usize - 1] };
+        let base = self.index.data + 1;
+        d.get(base + start..base + end)
     }
 }
 
@@ -124,7 +172,7 @@ impl Operand {
     pub(crate) fn num(self) -> i64 {
         match self {
             Operand::Int(v) => v,
-            Operand::Real(v) => (v.floor()).clamp(-2147483648.0, 2147483647.0) as i64,
+            Operand::Real(v) => (v.floor()).clamp(-32768.0, 32767.0) as i64,
         }
     }
     /// `cff_parse_fixed`: 16.16.
@@ -151,7 +199,8 @@ impl Operand {
 }
 
 /// Reads a real number operand (operator 30): nibbles of binary-coded
-/// decimal. Returns the value and the position after it.
+/// decimal. Returns the value and the position after it, `None` where the
+/// DICT ends within the number.
 fn parse_real(d: &[u8], mut pos: usize) -> Option<(f64, usize)> {
     let mut text = String::new();
     'bytes: loop {
@@ -177,70 +226,101 @@ fn parse_real(d: &[u8], mut pos: usize) -> Option<(f64, usize)> {
     Some((text.parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0), pos))
 }
 
-/// Walks a DICT, calling `f` with every operator (two-byte operators as
-/// `0x100 | second byte`) and the operands before it.
-fn parse_dict(d: &[u8], f: impl FnMut(u16, &[Operand])) -> Option<()> {
-    parse_any_dict(d, false, f)
+/// The two DICTs of a CFF font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DictKind {
+    /// A Top DICT or a Font DICT.
+    Top,
+    Private,
+}
+
+/// How many operands `cff_parser_run` wants for an operator: a known
+/// operator with fewer makes the font invalid, except that an array may be
+/// empty. What is not known is passed over.
+fn min_operands(kind: DictKind, op: u16) -> usize {
+    match kind {
+        DictKind::Top => match op {
+            0..=4 | 13 | 15..=17 | 0x100..=0x106 | 0x108 | 0x114 | 0x115 | 0x11F..=0x126 => 1,
+            18 => 2,
+            0x11E => 3,
+            5 => 4,
+            0x118 => 5,
+            0x107 => 6,
+            _ => 0,
+        },
+        DictKind::Private => match op {
+            10 | 11 | 19..=21 | 0x109..=0x10B | 0x10E | 0x111..=0x113 => 1,
+            _ => 0,
+        },
+    }
+}
+
+/// `cff_parser_run`: walks a DICT, calling `f` with every operator (two-byte
+/// operators as `0x100 | second byte`) and the operands before it. `None`
+/// where FreeType does not open the font, which is also what `f` may say.
+fn parse_dict(d: &[u8], kind: DictKind, mut f: impl FnMut(u16, &[Operand]) -> Option<()>) -> Option<()> {
+    parse_any_dict(d, false, |op, operands| {
+        if operands.len() < min_operands(kind, op) {
+            return None;
+        }
+        f(op, operands)
+    })
 }
 
 /// A DICT of a CFF2 font: `vsindex` (22), `blend` (23) and `vstore` (24)
 /// are operators there, and the stack is deeper.
-pub(crate) fn parse_cff2_dict(d: &[u8], f: impl FnMut(u16, &[Operand])) -> Option<()> {
-    parse_any_dict(d, true, f)
+pub(crate) fn parse_cff2_dict(d: &[u8], mut f: impl FnMut(u16, &[Operand])) -> Option<()> {
+    parse_any_dict(d, true, |op, operands| {
+        f(op, operands);
+        Some(())
+    })
 }
 
-fn parse_any_dict(d: &[u8], cff2: bool, mut f: impl FnMut(u16, &[Operand])) -> Option<()> {
+fn parse_any_dict(d: &[u8], cff2: bool, mut f: impl FnMut(u16, &[Operand]) -> Option<()>) -> Option<()> {
     // FreeType's parser stacks.
-    let max_stack_depth = if cff2 { 513 } else { 96 };
+    let stack_size = if cff2 { 513 } else { 97 };
     let mut operands: Vec<Operand> = Vec::new();
     let mut pos = 0;
     while pos < d.len() {
         let b0 = d[pos];
         pos += 1;
-        match b0 {
-            28 => {
-                operands.push(Operand::Int(i64::from(be16(d, pos)? as i16)));
-                pos += 2;
+        // An operand. FreeType takes the reserved byte 27 for one, too.
+        if b0 >= 27 && b0 != 31 && b0 != 255 {
+            if operands.len() >= stack_size {
+                return None;
             }
-            29 => {
-                let b = d.get(pos..pos + 4)?;
-                operands.push(Operand::Int(i64::from(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))));
-                pos += 4;
-            }
-            30 => {
-                let (v, next) = parse_real(d, pos)?;
-                operands.push(Operand::Real(v));
-                pos = next;
-            }
-            32..=246 => operands.push(Operand::Int(i64::from(b0) - 139)),
-            247..=250 => {
-                let b1 = i64::from(*d.get(pos)?);
-                pos += 1;
-                operands.push(Operand::Int((i64::from(b0) - 247) * 256 + b1 + 108));
-            }
-            251..=254 => {
-                let b1 = i64::from(*d.get(pos)?);
-                pos += 1;
-                operands.push(Operand::Int(-(i64::from(b0) - 251) * 256 - b1 - 108));
-            }
-            // Reserved bytes are skipped.
-            22..=24 if !cff2 => {}
-            25..=27 | 31 | 255 => {}
-            _ => {
-                let op = if b0 == 12 {
-                    let b1 = *d.get(pos)?;
-                    pos += 1;
-                    0x100 | u16::from(b1)
-                } else {
-                    u16::from(b0)
-                };
-                f(op, &operands);
-                operands.clear();
-            }
+            // A number that the end of the DICT cuts short is zero; no
+            // operator can follow it.
+            let b1 = i64::from(d.get(pos).copied().unwrap_or(0));
+            let (operand, len) = match b0 {
+                28 => (Operand::Int(be16(d, pos).map_or(0, |v| i64::from(v as i16))), 2),
+                29 => {
+                    let v = d.get(pos..pos + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+                    (Operand::Int(i64::from(v)), 4)
+                }
+                30 => {
+                    let Some((v, next)) = parse_real(d, pos) else {
+                        return Some(());
+                    };
+                    (Operand::Real(v), next - pos)
+                }
+                247..=250 => (Operand::Int((i64::from(b0) - 247) * 256 + b1 + 108), 1),
+                251..=254 => (Operand::Int(-(i64::from(b0) - 251) * 256 - b1 - 108), 1),
+                _ => (Operand::Int(i64::from(b0) - 139), 0),
+            };
+            operands.push(operand);
+            pos += len;
+            continue;
         }
-        if operands.len() > max_stack_depth {
-            return None;
-        }
+        let op = if b0 == 12 {
+            let b1 = *d.get(pos)?;
+            pos += 1;
+            0x100 | u16::from(b1)
+        } else {
+            u16::from(b0)
+        };
+        f(op, &operands)?;
+        operands.clear();
     }
     Some(())
 }
@@ -252,7 +332,7 @@ pub(crate) struct SubFont {
     default_width: i32,
     /// `nominalWidthX`, an integer.
     nominal_width: i32,
-    local_subrs: Index,
+    local_subrs: ObjectTable,
     has_font_matrix: bool,
     /// The FontMatrix with its scale taken out: 16.16.
     pub(crate) font_matrix: FixedMatrix,
@@ -266,7 +346,7 @@ impl Default for SubFont {
         Self {
             default_width: 0,
             nominal_width: 0,
-            local_subrs: Index::default(),
+            local_subrs: ObjectTable::default(),
             has_font_matrix: false,
             font_matrix: FixedMatrix::IDENTITY,
             font_offset: Vector::default(),
@@ -332,50 +412,69 @@ impl Default for TopDict {
 
 fn parse_top_dict(d: &[u8]) -> Option<TopDict> {
     let mut top = TopDict::default();
-    let offset = |o: &[Operand], i: usize| o.get(i).map(|v| v.num().clamp(0, i64::from(u32::MAX)) as usize);
-    let sid = |o: &[Operand]| o.first().map(|v| v.num().clamp(0, 0xFFFF) as u16);
-    parse_dict(d, |op, o| match op {
-        2 => top.full_name = sid(o).unwrap_or(NO_SID),
-        3 => top.family_name = sid(o).unwrap_or(NO_SID),
-        4 => top.weight = sid(o).unwrap_or(NO_SID),
-        5 => {
-            if o.len() >= 4 {
+    parse_dict(d, DictKind::Top, |op, o| {
+        // `parse_dict` has looked at the number of operands.
+        let Some(&first) = o.first() else {
+            return Some(());
+        };
+        match op {
+            2 => top.full_name = sid(first),
+            3 => top.family_name = sid(first),
+            4 => top.weight = sid(first),
+            5 => {
                 // `cff_parse_font_bbox` rounds to whole units.
                 for (slot, v) in top.font_bbox.iter_mut().zip(o) {
                     *slot = crate::fixed::round_fix(v.fixed());
                 }
             }
+            15 => top.charset_offset = offset(first),
+            16 => top.encoding_offset = offset(first),
+            17 => top.charstrings_offset = offset(first),
+            18 => (top.private_size, top.private_offset) = private_range(o)?,
+            0x101 => top.is_fixed_pitch = first.num() != 0,
+            0x102 => top.italic_angle = first.fixed(),
+            0x103 => top.underline_position = first.fixed(),
+            0x104 => top.underline_thickness = first.fixed(),
+            0x107 => top.font_matrix = Some(font_matrix(o)),
+            0x115 => top.embedded_postscript = sid(first),
+            // `cff_parse_multiple_master`: the number of master designs.
+            0x118 => return (2..=16).contains(&first.num()).then_some(()),
+            0x11E => top.cid_registry = sid(first),
+            0x124 => top.fd_array_offset = offset(first),
+            0x125 => top.fd_select_offset = offset(first),
+            0x126 => top.cid_font_name = sid(first),
+            _ => {}
         }
-        15 => top.charset_offset = offset(o, 0).unwrap_or(0),
-        16 => top.encoding_offset = offset(o, 0).unwrap_or(0),
-        17 => top.charstrings_offset = offset(o, 0).unwrap_or(0),
-        18 => {
-            if o.len() >= 2 {
-                top.private_size = offset(o, 0).unwrap_or(0);
-                top.private_offset = offset(o, 1).unwrap_or(0);
-            }
-        }
-        0x101 => top.is_fixed_pitch = o.first().is_some_and(|v| v.num() != 0),
-        0x102 => top.italic_angle = o.first().map_or(0, |v| v.fixed()),
-        0x103 => top.underline_position = o.first().map_or(0, |v| v.fixed()),
-        0x104 => top.underline_thickness = o.first().map_or(0, |v| v.fixed()),
-        0x107 => {
-            if o.len() >= 6 {
-                let mut m = [0f64; 6];
-                for (slot, v) in m.iter_mut().zip(o) {
-                    *slot = v.real();
-                }
-                top.font_matrix = Some(m);
-            }
-        }
-        0x115 => top.embedded_postscript = sid(o).unwrap_or(NO_SID),
-        0x11E => top.cid_registry = sid(o).unwrap_or(NO_SID),
-        0x124 => top.fd_array_offset = offset(o, 0).unwrap_or(0),
-        0x125 => top.fd_select_offset = offset(o, 0).unwrap_or(0),
-        0x126 => top.cid_font_name = sid(o).unwrap_or(NO_SID),
-        _ => {}
+        Some(())
     })?;
     Some(top)
+}
+
+/// An offset. A negative one is beyond the end of any font.
+fn offset(v: Operand) -> usize {
+    usize::try_from(v.num()).unwrap_or(usize::MAX)
+}
+
+/// The number of a string. What is not in the range of one names no string,
+/// but it is not the "no such entry" either.
+fn sid(v: Operand) -> u16 {
+    match v.num() {
+        0xFFFF => NO_SID,
+        n => u16::try_from(n).unwrap_or(NO_SID - 1),
+    }
+}
+
+/// `cff_parse_private_dict`: the size and the offset of a Private DICT.
+fn private_range(o: &[Operand]) -> Option<(usize, usize)> {
+    Some((usize::try_from(o.first()?.num()).ok()?, usize::try_from(o.get(1)?.num()).ok()?))
+}
+
+fn font_matrix(o: &[Operand]) -> [f64; 6] {
+    let mut m = [0f64; 6];
+    for (slot, v) in m.iter_mut().zip(o) {
+        *slot = v.real();
+    }
+    m
 }
 
 /// The FontMatrix as FreeType keeps it: the scale of the y axis goes into
@@ -401,14 +500,17 @@ fn load_private(d: &[u8], size: usize, offset: usize, sub: &mut SubFont) -> Opti
     }
     let dict = d.get(offset..offset.checked_add(size)?)?;
     let mut subrs_offset = 0usize;
-    parse_dict(dict, |op, o| match op {
-        19 => subrs_offset = o.first().map_or(0, |v| v.num().clamp(0, i64::from(u32::MAX)) as usize),
-        20 => sub.default_width = o.first().map_or(0, |v| v.num() as i32),
-        21 => sub.nominal_width = o.first().map_or(0, |v| v.num() as i32),
-        _ => {}
+    parse_dict(dict, DictKind::Private, |op, o| {
+        match (op, o.first()) {
+            (19, Some(&v)) => subrs_offset = self::offset(v),
+            (20, Some(v)) => sub.default_width = v.num() as i32,
+            (21, Some(v)) => sub.nominal_width = v.num() as i32,
+            _ => {}
+        }
+        Some(())
     })?;
     if subrs_offset != 0 {
-        sub.local_subrs = Index::parse(d, offset.checked_add(subrs_offset)?)?;
+        sub.local_subrs = ObjectTable::new(d, Index::parse(d, offset.checked_add(subrs_offset)?)?);
     }
     Some(())
 }
@@ -500,8 +602,8 @@ pub(crate) struct CffFont {
     /// The name of the font in the Name INDEX.
     pub font_name: Vec<u8>,
     pub top: TopDict,
-    strings: Index,
-    global_subrs: Index,
+    strings: ObjectTable,
+    global_subrs: ObjectTable,
     charstrings: Index,
     /// The number of charstrings.
     pub num_glyphs: u32,
@@ -747,21 +849,13 @@ impl CffFont {
                 let mut sub = SubFont::default();
                 let mut private = (0usize, 0usize);
                 let mut matrix = None;
-                parse_dict(dict, |op, o| match op {
-                    18 if o.len() >= 2 => {
-                        private = (
-                            o[0].num().clamp(0, i64::from(u32::MAX)) as usize,
-                            o[1].num().clamp(0, i64::from(u32::MAX)) as usize,
-                        );
+                parse_dict(dict, DictKind::Top, |op, o| {
+                    match op {
+                        18 => private = private_range(o)?,
+                        0x107 => matrix = Some(font_matrix(o)),
+                        _ => {}
                     }
-                    0x107 if o.len() >= 6 => {
-                        let mut m = [0f64; 6];
-                        for (slot, v) in m.iter_mut().zip(o) {
-                            *slot = v.real();
-                        }
-                        matrix = Some(m);
-                    }
-                    _ => {}
+                    Some(())
                 })?;
                 load_private(d, private.0, private.1, &mut sub)?;
                 if let Some(m) = matrix {
@@ -819,8 +913,8 @@ impl CffFont {
             num_faces,
             font_name,
             top,
-            strings,
-            global_subrs,
+            strings: ObjectTable::new(d, strings),
+            global_subrs: ObjectTable::new(d, global_subrs),
             charstrings,
             num_glyphs,
             charset_sids,
@@ -950,12 +1044,12 @@ impl CharstringSource for Source<'_> {
     }
     fn local_subr(&self, number: i32) -> Option<&[u8]> {
         let index = &self.sub.local_subrs;
-        let idx = number.checked_add(subr_bias(index.count))?;
+        let idx = number.checked_add(subr_bias(index.count()))?;
         index.get(self.data, u32::try_from(idx).ok()?)
     }
     fn global_subr(&self, number: i32) -> Option<&[u8]> {
         let index = &self.font.global_subrs;
-        let idx = number.checked_add(subr_bias(index.count))?;
+        let idx = number.checked_add(subr_bias(index.count()))?;
         index.get(self.data, u32::try_from(idx).ok()?)
     }
     fn seac_component(&self, code: i32) -> Option<&[u8]> {
@@ -992,10 +1086,18 @@ mod tests {
         // 100 (0xEF), -200 (251 92), 1000 (28 03 E8), 100000 (29 ...) op 5;
         // then 1 op 12 1.
         let d = [0xEF, 251, 92, 28, 0x03, 0xE8, 29, 0, 1, 0x86, 0xA0, 5, 0x8C, 12, 1];
-        parse_dict(&d, |op, o| seen.push((op, o.iter().map(|v| v.num()).collect::<Vec<_>>()))).unwrap();
+        parse_dict(&d, DictKind::Private, |op, o| {
+            seen.push((op, o.iter().map(|v| v.num()).collect::<Vec<_>>()));
+            Some(())
+        })
+        .unwrap();
         assert_eq!(seen, vec![(5, vec![100, -200, 1000, 100_000]), (0x101, vec![1])]);
         // Truncated operand.
-        assert!(parse_dict(&[28, 1], |_, _| {}).is_none());
+        // A number cut short is harmless, an operator without operands or
+        // cut short is not.
+        assert!(parse_dict(&[28, 1], DictKind::Top, |_, _| None).is_some());
+        assert!(parse_dict(&[17], DictKind::Top, |_, _| Some(())).is_none());
+        assert!(parse_dict(&[139, 12], DictKind::Top, |_, _| Some(())).is_none());
     }
 
     #[test]
@@ -1017,7 +1119,7 @@ mod tests {
         // Two objects, "ab" and "", offsets of one byte.
         let d = [0, 2, 1, 1, 3, 3, b'a', b'b'];
         let idx = Index::parse(&d, 0).unwrap();
-        assert_eq!(idx.count(), 2);
+        assert_eq!(idx.count, 2);
         assert_eq!(idx.get(&d, 0), Some(&b"ab"[..]));
         assert_eq!(idx.get(&d, 1), Some(&b""[..]));
         assert_eq!(idx.get(&d, 2), None);
@@ -1026,7 +1128,7 @@ mod tests {
         assert!(Index::parse(&[0, 1, 1, 1, 9], 0).is_none());
         // Empty INDEX.
         let idx = Index::parse(&[0, 0], 0).unwrap();
-        assert_eq!((idx.count(), idx.end), (0, 2));
+        assert_eq!((idx.count, idx.end), (0, 2));
         // Bad offset size.
         assert!(Index::parse(&[0, 1, 5, 1, 2, 0], 0).is_none());
     }

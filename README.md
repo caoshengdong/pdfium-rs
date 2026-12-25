@@ -6,7 +6,7 @@
 
 ## Status
 
-Work in progress: it reads PDF files, but **it cannot draw a page yet**. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
+Work in progress, and young: it opens files, draws pages, and extracts and searches text, but it has been tried on small test files far more than on real documents. It does not fill in forms, does not make appearances for annotations that have none, and does not edit or save. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
 
 | Crate | Ports | State |
 | --- | --- | --- |
@@ -18,16 +18,18 @@ Work in progress: it reads PDF files, but **it cannot draw a page yet**. "Checke
 | `lcms` | `third_party/lcms`: the colour transforms PDFium asks of Little CMS | done; checked with the C |
 | `cmaps` | `core/fpdfapi/cmaps`: predefined CMaps | done; checked with the C++ |
 | `fontdata` | the fonts and glyph names PDFium embeds | done |
-| `face` | not a port: answers what PDFium asks of FreeType | done except bitmap fonts and variable font instances; checked with FreeType. TrueType hinting has begun, is unfinished and is not used yet |
-| `fxge` | `core/fxge`: paths, bitmaps, compositing, fonts, text, the AGG device | done; graphics checked with the C++; small text in TrueType fonts differs from PDFium until hinting is there |
+| `face` | not a port: answers what PDFium asks of FreeType, with TrueType hinting | done except bitmap fonts, variable font instances and the hints of OpenType CFF fonts; checked with FreeType |
+| `fxge` | `core/fxge`: paths, bitmaps, compositing, fonts, text, the AGG device | done; checked with the C++ and with PDFium; small text in OpenType CFF fonts differs a little |
 | `parser` | `core/fpdfapi/parser`: objects, syntax, cross references, encryption, filters | done; checked with PDFium on 313 files |
 | `fpdfdoc` | `core/fpdfdoc`: outline, destinations, links, page labels, annotations as data | done for reading; no forms, no structure tree |
 | `openjpeg` | `third_party/libopenjpeg`: the JPEG 2000 decoder | done; checked with the C |
 | `font` | `core/fpdfapi/font`: encodings, CMaps, the font classes | done; checked with PDFium |
 | `page` | `core/fpdfapi/page`: content streams, page objects, colors, images | done for reading; page objects checked with PDFium |
-| `render` | `core/fpdfapi/render` | in progress, not published yet |
+| `render` | `core/fpdfapi/render`: drawing pages | done; checked with PDFium pixel by pixel, see below |
 | `fpdftext` | `core/fpdftext`: text extraction, search, web links | done; checked with PDFium on its own test files, not on large real documents |
-| `pdfium` | the public face | not started |
+| `pdfium` | not a port: a small interface over the others | the crate to use |
+
+How close the drawing is: 1082 images of PDFium's own test pages (529 files; 340 of the images are blank) were compared with PDFium's on macOS. 1065 have the same value in every pixel. Of the other 17, 11 show annotations for which PDFium makes an appearance, and 6 have text in an OpenType CFF font. On the same machine text pages take 1.1 to 1.2 times as long as with PDFium, and small pages with an image 2 to 3 times.
 
 Not planned for now: editing and saving, XFA, JavaScript, the Skia backend.
 
@@ -37,8 +39,29 @@ The crates are not on crates.io yet. Cargo takes them from this repository; pin 
 
 ```toml
 [dependencies]
-fpdf_parser = { package = "pdfium-rs-parser", git = "https://github.com/caoshengdong/pdfium-rs" }
-fpdfdoc = { package = "pdfium-rs-fpdfdoc", git = "https://github.com/caoshengdong/pdfium-rs" }
+pdfium-rs = { git = "https://github.com/caoshengdong/pdfium-rs" }
+```
+
+```rust
+use pdfium_rs::{Document, RenderOptions};
+
+let document = Document::open("book.pdf")?;
+let page = document.page(0).ok_or("no such page")?;
+
+// Red, green, blue and alpha for each pixel.
+let image = page.render(&RenderOptions::with_width(&page, 1200)).ok_or("not drawn")?;
+
+let text = page.text();
+println!("{}", text.all());
+for found in text.search("PDF", Default::default()) {
+    println!("{:?}", found.rects);
+}
+```
+
+To try it on a file:
+
+```bash
+cargo run --release -p pdfium-rs --example pdf -- draw book.pdf 1 1200 page.png
 ```
 
 ## Building

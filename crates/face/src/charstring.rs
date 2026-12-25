@@ -597,6 +597,16 @@ struct Frame<'a> {
     pos: usize,
 }
 
+impl Frame<'_> {
+    /// `cf2_buf_readByte`: zero at the end of the charstring, which is not
+    /// an error.
+    fn read_byte(&mut self) -> u8 {
+        let b = self.data.get(self.pos).copied();
+        self.pos += usize::from(b.is_some());
+        b.unwrap_or(0)
+    }
+}
+
 /// `cf2_doStems`: takes pairs of stem edges off the stack. Only their number
 /// matters here; the width in front of them is the caller's business.
 fn do_stems(stack: &mut Stack, stem_count: &mut usize, source_width: Option<(&mut i32, i32)>) {
@@ -890,12 +900,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
             }
 
             CMD_ESC => {
-                let op2 = {
-                    let top = frames.last_mut().ok_or(CharstringError)?;
-                    let b = *top.data.get(top.pos).ok_or(CharstringError)?;
-                    top.pos += 1;
-                    b
-                };
+                let op2 = frames.last_mut().ok_or(CharstringError)?.read_byte();
 
                 match op2 {
                     ESC_HFLEX => {
@@ -1483,10 +1488,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                     }
                     let byte_count = stem_count.div_ceil(8);
                     let top = frames.last_mut().ok_or(CharstringError)?;
-                    if top.data.len() - top.pos < byte_count {
-                        return Err(CharstringError);
-                    }
-                    top.pos += byte_count;
+                    top.pos = (top.pos + byte_count).min(top.data.len());
                     if op1 == CMD_HINTMASK {
                         mask = HintMask { is_valid: true, is_new: true };
                     }
@@ -1606,17 +1608,14 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
 
             CMD_EXTENDEDNMBR => {
                 let top = frames.last_mut().ok_or(CharstringError)?;
-                let b = top.data.get(top.pos..top.pos + 2).ok_or(CharstringError)?;
-                top.pos += 2;
-                stack.push_int(i32::from(i16::from_be_bytes([b[0], b[1]])))?;
+                stack.push_int(i32::from(i16::from_be_bytes([top.read_byte(), top.read_byte()])))?;
             }
 
             _ => {
                 if op1 == 255 {
                     let top = frames.last_mut().ok_or(CharstringError)?;
-                    let b = top.data.get(top.pos..top.pos + 4).ok_or(CharstringError)?;
-                    top.pos += 4;
-                    let v = i32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                    let v =
+                        i32::from_be_bytes([top.read_byte(), top.read_byte(), top.read_byte(), top.read_byte()]);
                     if is_t1 {
                         // A 32-bit integer. According to the specification,
                         // values beyond 32000 must be followed by a `div' to
@@ -1629,9 +1628,7 @@ fn interpret(d: &mut Decoder, charstring: &[u8], doing_seac: bool, cur_x: i32, c
                         stack.push_fixed(v)?;
                     }
                 } else if (247..=250).contains(&op1) || (251..=254).contains(&op1) {
-                    let top = frames.last_mut().ok_or(CharstringError)?;
-                    let b = i32::from(*top.data.get(top.pos).ok_or(CharstringError)?);
-                    top.pos += 1;
+                    let b = i32::from(frames.last_mut().ok_or(CharstringError)?.read_byte());
                     let v = if op1 <= 250 {
                         (i32::from(op1) - 247) * 256 + b + 108
                     } else {
@@ -1796,9 +1793,10 @@ mod tests {
         // An empty charstring is an empty glyph.
         let r = run_charstring(&src, &[]).unwrap();
         assert!(r.outline.is_empty());
-        // Truncated numbers.
-        assert!(run_charstring(&src, &[255, 0, 0]).is_none());
-        assert!(run_charstring(&src, &[28, 0]).is_none());
+        // Truncated numbers: what is missing is zero.
+        assert!(run_charstring(&src, &[255, 0, 0]).unwrap().outline.is_empty());
+        let r = run_charstring(&src, &[28, 1]).unwrap();
+        assert_eq!(r.advance_x, 356 << 16);
     }
 
     #[test]

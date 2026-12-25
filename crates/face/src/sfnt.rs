@@ -31,6 +31,9 @@ pub(crate) const TAG_A5LST: u32 = 0xA56C_7374;
 
 /// The most points and contours of an outline.
 const MAX_POINTS: usize = 0xFFFF;
+/// How deep composite glyphs may be nested. FreeType has no such limit; no
+/// real font comes near it.
+const MAX_COMPONENT_DEPTH: u32 = 100;
 /// How many component glyphs one glyph may load in all; composite glyphs of
 /// a damaged font can ask for an endless number.
 const MAX_COMPONENT_LOADS: u32 = 20_000;
@@ -161,7 +164,8 @@ pub(crate) struct Sfnt {
     pub head: Head,
     /// `numGlyphs` of `maxp`, corrected by `loca`.
     pub num_glyphs: u32,
-    max_component_depth: u16,
+    /// The number of glyphs as `maxp` gives it, before `load_loca`.
+    pub maxp_glyphs: u32,
     max_profile: MaxProfile,
     pub hhea: Option<Hhea>,
     /// Where `hmtx` starts and its size.
@@ -188,8 +192,7 @@ impl Sfnt {
     /// `sfnt_init_face` and `sfnt_load_face`: the directory and the tables
     /// every sfnt font has. `None` where FreeType does not open the font.
     /// `need_head` is false for an OpenType font that may be an "SVG CEF"
-    /// font without a `head` table: then only the directory and `cmap` are
-    /// read.
+    /// font without a `head` table: then only the directory is read.
     pub(crate) fn parse(d: &[u8], face_index: u32) -> Option<Sfnt> {
         let first_tag = u32_at(d, 0)?;
         if first_tag != TAG_TTCF && !is_sfnt_tag(first_tag) {
@@ -198,6 +201,11 @@ impl Sfnt {
         let (num_faces, offset) = if first_tag == TAG_TTCF {
             let count = u32_at(d, 8)?;
             // A rough estimate: every font needs a header of its own.
+            // FreeType refuses versions 1 and 2 with a minor version.
+            let version = u32_at(d, 4)?;
+            if matches!(version >> 16, 1 | 2) && version & 0xFFFF != 0 {
+                return None;
+            }
             if count == 0 || count as usize > d.len() / 32 {
                 return None;
             }
@@ -306,7 +314,7 @@ impl Sfnt {
             has_head: false,
             head: Head::default(),
             num_glyphs: 0,
-            max_component_depth: 0,
+            maxp_glyphs: 0,
             max_profile: MaxProfile::default(),
             hhea: None,
             hmtx: (0, 0),
@@ -335,18 +343,23 @@ impl Sfnt {
         d.get(offset..offset.checked_add(length)?)
     }
 
+    /// The bytes from the start of a table to the end of the font. The
+    /// tables with fields at fixed places are read without regard to the
+    /// length the directory gives.
+    fn table_start<'a>(&self, d: &'a [u8], t: u32) -> Option<&'a [u8]> {
+        d.get(self.table(t)?.0..)
+    }
+
     pub(crate) fn has_table(&self, t: u32) -> bool {
         self.table(t).is_some()
     }
 
     /// `sfnt_load_face`.
     fn load_tables(&mut self, d: &[u8]) -> Option<()> {
-        // `head`; a font without one (an "SVG CEF" OpenType font) has only
-        // its character maps read.
-        if let Some(h) = self.table_data(d, tag(b"head")) {
-            if h.len() < 54 {
-                return None;
-            }
+        // `head`; of a font without one (an "SVG CEF" OpenType font) no other
+        // table is read.
+        if let Some(h) = self.table_start(d, tag(b"head")) {
+            h.get(..54)?;
             self.has_head = true;
             self.head = Head {
                 units_per_em: u16_at(h, 18)?,
@@ -357,21 +370,25 @@ impl Sfnt {
                 mac_style: u16_at(h, 44)?,
                 index_to_loc_format: i16_at(h, 50)?,
             };
-            if self.head.units_per_em == 0 {
+            if !(16..=16384).contains(&self.head.units_per_em) {
                 return None;
             }
-        } else if self.format_tag != TAG_OTTO {
+        } else if self.format_tag == TAG_OTTO {
+            // Nothing says that this one is missing.
+            self.os2 = Some(Os2::default());
+            return Some(());
+        } else {
             return None;
         }
 
         // The following tables are often not present in fonts embedded in
         // PDF documents, so they are not required.
-        if let Some(m) = self.table_data(d, tag(b"maxp"))
-            && m.len() >= 6
-        {
+        if let Some(m) = self.table_start(d, tag(b"maxp")) {
             self.num_glyphs = u32::from(u16_at(m, 4)?);
-            if u32_at(m, 0)? >= 0x10000 {
-                self.max_component_depth = u16_at(m, 30).unwrap_or(0);
+            self.maxp_glyphs = self.num_glyphs;
+            // The version is a signed number.
+            if u32_at(m, 0)? as i32 >= 0x10000 {
+                m.get(..32)?;
                 let field = |pos: usize| u16_at(m, pos).unwrap_or(0);
                 self.max_profile = MaxProfile {
                     max_twilight_points: field(16),
@@ -387,12 +404,8 @@ impl Sfnt {
         self.load_name(d);
         self.post = self.load_post(d);
 
-        if !self.has_head {
-            return Some(());
-        }
-
         // `hhea` and `hmtx`.
-        match self.table_data(d, tag(b"hhea")) {
+        match self.table_start(d, tag(b"hhea")) {
             Some(h) if h.len() >= 36 => {
                 self.hhea = Some(Hhea {
                     ascender: i16_at(h, 4)?,
@@ -409,13 +422,13 @@ impl Sfnt {
         }
 
         // `vhea` and `vmtx`; a font need not have them.
-        self.vmtx = self.table_data(d, tag(b"vhea")).filter(|h| h.len() >= 36).and_then(|h| {
+        self.vmtx = self.table_start(d, tag(b"vhea")).filter(|h| h.len() >= 36).and_then(|h| {
             let (offset, size) = self.table(tag(b"vmtx"))?;
             Some((offset, size, u16_at(h, 34)?))
         });
 
         // `OS/2`: any error makes the table count as missing.
-        self.os2 = self.table_data(d, tag(b"OS/2")).and_then(|o| {
+        self.os2 = self.table_start(d, tag(b"OS/2")).and_then(|o| {
             let mut os2 = Os2 {
                 version: u16_at(o, 0)?,
                 weight_class: u16_at(o, 4)?,
@@ -452,7 +465,7 @@ impl Sfnt {
     /// `tt_face_load_post`: `None` where FreeType reports an error, which
     /// also takes the glyph names away.
     fn load_post(&self, d: &[u8]) -> Option<Post> {
-        let p = self.table_data(d, tag(b"post"))?;
+        let p = self.table_start(d, tag(b"post"))?;
         let post = Post {
             format: u32_at(p, 0)?,
             underline_position: i16_at(p, 8)?,
@@ -817,6 +830,7 @@ impl Sfnt {
             font_program: table(b"fpgm"),
             cvt_program: table(b"prep"),
             cvt: table(b"cvt "),
+            smoothing: table(b"gasp"),
             max_profile: self.max_profile,
             num_glyphs: self.num_glyphs,
             is_tricky,
@@ -845,7 +859,13 @@ impl Sfnt {
         let wants_hinting = hinter.start_glyph(&programs, pedantic).ok()?;
         let metrics = hinter.metrics();
         let scale = Some((metrics.x_scale, metrics.y_scale));
-        self.load(d, glyph, scale, wants_hinting.then_some((hinter, programs)))
+        if wants_hinting {
+            return self.load(d, glyph, scale, Some((hinter, programs)));
+        }
+        // Even so the font says how thin strokes are kept.
+        let mut loaded = self.load(d, glyph, scale, None)?;
+        loaded.drop_out_modes = vec![hinter.drop_out_mode(); loaded.outline.contours.len()];
+        Some(loaded)
     }
 
     fn load<'a>(
@@ -1034,7 +1054,8 @@ impl Sfnt {
         let Some(t) = d.get(..limit) else {
             return;
         };
-        if size < 4 || u16_at(t, table) != Some(0) {
+        // The version should be zero; FreeType does not look at it.
+        if size < 4 {
             return;
         }
         let num_cmaps = usize::from(u16_at(t, table + 2).unwrap_or(0));
@@ -1125,8 +1146,9 @@ struct Loader<'a> {
 impl<'a> Loader<'a> {
     /// `load_truetype_glyph`.
     fn load(&mut self, glyph: u32, recurse_count: u32) -> Option<()> {
-        // Some fonts have an incorrect value of `maxComponentDepth`.
-        if recurse_count > 1 && recurse_count > u32::from(self.font.max_component_depth) {
+        // Some fonts have an incorrect value of `maxComponentDepth`, which
+        // FreeType then corrects.
+        if recurse_count > MAX_COMPONENT_DEPTH {
             return None;
         }
         if glyph >= self.font.num_glyphs {
@@ -1514,12 +1536,11 @@ impl<'a> Loader<'a> {
             if scaled {
                 x = mul_fix(x, x_scale);
                 y = mul_fix(y, y_scale);
-                if let Some((hinter, _)) = &self.hinting
+                if let Some((_, programs)) = &self.hinting
                     && subglyph.flags & ROUND_XY_TO_GRID != 0
                 {
-                    // Like instructions, this only works along y in backward
-                    // compatibility mode.
-                    if !hinter.backward_compatibility() {
+                    // Only tricky fonts are fitted along x.
+                    if programs.is_tricky {
                         x = (x + 32) & !63;
                     }
                     y = (y + 32) & !63;
@@ -1594,9 +1615,8 @@ impl CharMap {
                     return None;
                 }
                 let num_segs = num_segs / 2;
-                if length < 16 + num_segs * 2 * 4 {
-                    return None;
-                }
+                // A length that is too short for the segments does not
+                // matter as long as they are there.
                 let ends = table + 14;
                 let starts = table + 16 + num_segs * 2;
                 let deltas = starts + num_segs * 2;
@@ -1625,7 +1645,7 @@ impl CharMap {
                         // Some fonts handle the last segment incorrectly.
                         if n != num_segs - 1 || !(start == 0xFFFF && end == 0xFFFF) {
                             let ids = p + offset;
-                            if ids < glyph_ids || ids + (end - start + 1) as usize * 2 > table + length {
+                            if ids < glyph_ids || ids + (end - start + 1) as usize * 2 > self.limit {
                                 return None;
                             }
                         }

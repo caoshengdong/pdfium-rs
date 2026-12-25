@@ -16,9 +16,10 @@
 //! - [`FontAntiAliasingMode::Lcd`]: the same with pixels a third as wide,
 //!   then smoothed along the line with five weights.
 //! - [`FontAntiAliasingMode::Mono`]: the pixels whose centers are inside,
-//!   and those that keep thin strokes from breaking up (drop-out control).
+//!   and those that keep thin strokes from breaking up (drop-out control),
+//!   in the way the font asks for.
 
-use face::{FixedMatrix, Outline, OutlineSink, Vector};
+use face::{DropOutMode, FixedMatrix, Glyph, Outline, OutlineSink, Vector};
 
 use crate::font_util::FontAntiAliasingMode;
 
@@ -109,12 +110,32 @@ fn get_pixel_box(outline: &Outline, anti_alias: FontAntiAliasingMode) -> PixelBo
     }
 }
 
+/// `FT_Render_Glyph` for a glyph that was loaded in 26.6 pixels: like
+/// [`render_outline`], but with what the font says about how to draw it.
+pub fn render_glyph(glyph: Glyph, anti_alias: FontAntiAliasingMode) -> Option<RasterizedGlyph> {
+    render(
+        glyph.outline,
+        anti_alias,
+        glyph.has_overlaps,
+        &glyph.drop_out_modes,
+    )
+}
+
 /// `FT_Render_Glyph` for an outline in 26.6 pixels with y going up. `None`
 /// if there is nothing to draw, if FreeType reports an error, or if the
 /// bitmap is larger than PDFium accepts.
 pub fn render_outline(
+    outline: Outline,
+    anti_alias: FontAntiAliasingMode,
+) -> Option<RasterizedGlyph> {
+    render(outline, anti_alias, false, &[])
+}
+
+fn render(
     mut outline: Outline,
     anti_alias: FontAntiAliasingMode,
+    has_overlaps: bool,
+    drop_out_modes: &[DropOutMode],
 ) -> Option<RasterizedGlyph> {
     const MAX_COORD: u64 = 1 << 40;
     if outline
@@ -150,14 +171,20 @@ pub fn render_outline(
     let (pitch, buffer) = match anti_alias {
         FontAntiAliasingMode::Mono => {
             let pitch = columns.div_ceil(16) * 2;
-            (pitch, render_mono(&outline, columns, lines, pitch)?)
+            (
+                pitch,
+                render_mono(&outline, columns, lines, pitch, drop_out_modes)?,
+            )
         }
-        FontAntiAliasingMode::Normal => (columns, render_smooth(&outline, columns, lines)?),
+        FontAntiAliasingMode::Normal if has_overlaps => {
+            (columns, render_overlaps(outline, columns, lines)?)
+        }
+        FontAntiAliasingMode::Normal => (columns, render_smooth(&outline, columns, 0, lines)?),
         FontAntiAliasingMode::Lcd => {
             for point in &mut outline.points {
                 point.x *= 3;
             }
-            let mut buffer = render_smooth(&outline, columns, lines)?;
+            let mut buffer = render_smooth(&outline, columns, 0, lines)?;
             for row in buffer.chunks_exact_mut(columns) {
                 filter_lcd_row(row);
             }
@@ -209,6 +236,8 @@ struct Cell {
 
 struct SmoothRaster {
     columns: usize,
+    /// The lowest line that is drawn.
+    first_line: i64,
     lines: usize,
     /// Rows from the bottom up.
     cells: Vec<Cell>,
@@ -216,9 +245,54 @@ struct SmoothRaster {
     y: i64,
 }
 
-fn render_smooth(outline: &Outline, columns: usize, lines: usize) -> Option<Vec<u8>> {
+/// `ft_smooth_overlap_spans`: where contours overlap, the areas they share
+/// with a pixel do not add up to what they cover together. So each pixel is
+/// made from 4 x 4 smaller ones, for which that matters less.
+fn render_overlaps(mut outline: Outline, columns: usize, lines: usize) -> Option<Vec<u8>> {
+    const SCALE: usize = 4;
+    /// Lines that are drawn at a time.
+    const BAND: usize = 64;
+
+    if columns * SCALE > 0x7FFF {
+        return None;
+    }
+    for point in &mut outline.points {
+        point.x *= SCALE as i64;
+        point.y *= SCALE as i64;
+    }
+    let mut buffer = vec![0u8; columns * lines];
+    // From the bottom up.
+    for (band, rows) in buffer.rchunks_mut(columns * BAND).enumerate() {
+        let samples = render_smooth(
+            &outline,
+            columns * SCALE,
+            (band * BAND * SCALE) as i64,
+            rows.len() / columns * SCALE,
+        )?;
+        for (y, line) in samples.chunks_exact(columns * SCALE).enumerate() {
+            let row = &mut rows[y / SCALE * columns..][..columns];
+            for (value, samples) in row.iter_mut().zip(line.as_chunks::<SCALE>().0) {
+                for &sample in samples {
+                    let cover = (u16::from(sample) + 8) / 16;
+                    let sum = u16::from(*value) + cover;
+                    *value = (sum - (sum >> 8)) as u8;
+                }
+            }
+        }
+    }
+    Some(buffer)
+}
+
+/// The `lines` lines of the bitmap from `first_line` up.
+fn render_smooth(
+    outline: &Outline,
+    columns: usize,
+    first_line: i64,
+    lines: usize,
+) -> Option<Vec<u8>> {
     let mut raster = SmoothRaster {
         columns,
+        first_line,
         lines,
         cells: vec![Cell::default(); columns * lines],
         x: 0,
@@ -249,6 +323,7 @@ impl SmoothRaster {
     /// Adds the part of a line inside the pixel (`ex`, `ey`), from
     /// (`fx1`, `fy1`) to (`fx2`, `fy2`) of it.
     fn integrate(&mut self, ex: i64, ey: i64, fx1: i64, fy1: i64, fx2: i64, fy2: i64) {
+        let ey = ey - self.first_line;
         if ey < 0 || ey >= self.lines as i64 || ex >= self.columns as i64 {
             return;
         }
@@ -497,6 +572,7 @@ struct Profile {
     is_up: bool,
     overshoot_top: bool,
     overshoot_bottom: bool,
+    drop_out_mode: DropOutMode,
     /// The first scan line of the run, from its own start.
     start: i64,
     crossings: Vec<i64>,
@@ -508,8 +584,12 @@ struct Profile {
 type SplitArc<const N: usize> = fn([Vector; N]) -> ([Vector; N], [Vector; N]);
 
 /// `TWorker`: follows the outline and collects the profiles.
-struct MonoRaster {
+struct MonoRaster<'a> {
     flipped: bool,
+    /// The mode of each contour from the next one on.
+    drop_out_modes: std::slice::Iter<'a, DropOutMode>,
+    /// That of the contour.
+    drop_out_mode: DropOutMode,
     max_y: i64,
     profiles: Vec<Profile>,
     /// The first profile of the contour.
@@ -523,7 +603,7 @@ struct MonoRaster {
     last_y: i64,
 }
 
-impl MonoRaster {
+impl MonoRaster<'_> {
     fn point(&self, v: Vector) -> Vector {
         if self.flipped {
             Vector::new(v.y, v.x)
@@ -538,6 +618,7 @@ impl MonoRaster {
             is_up,
             overshoot_top: !is_up && overshoot,
             overshoot_bottom: is_up && overshoot,
+            drop_out_mode: self.drop_out_mode,
             start: 0,
             crossings: Vec::new(),
             next: self.profiles.len() + 1,
@@ -782,11 +863,12 @@ fn mul_div(a: i64, b: i64, c: i64) -> i64 {
     (i128::from(a) * i128::from(b) / i128::from(c)) as i64
 }
 
-impl OutlineSink for MonoRaster {
+impl OutlineSink for MonoRaster<'_> {
     fn move_to(&mut self, to: Vector) {
         self.end_contour();
         self.direction = Direction::Unknown;
         self.first_profile = self.profiles.len();
+        self.drop_out_mode = self.drop_out_modes.next().copied().unwrap_or_default();
         let to = self.point(to);
         self.last_x = to.x;
         self.last_y = to.y;
@@ -883,8 +965,8 @@ impl MonoTarget {
     }
 
     /// `Vertical_Sweep_Drop`, `Horizontal_Sweep_Drop`: draws one pixel for a
-    /// part of the outline that is between two pixel centers, except at the
-    /// ends of strokes (simple drop-out control without stubs).
+    /// part of the outline that is between two pixel centers, if the mode of
+    /// the contour on the left is for it.
     fn drop_out(&mut self, y: i64, x1: i64, x2: i64, left: &ActiveProfile, right: &ActiveProfile) {
         let e1 = ceiling(x1);
         let e2 = floor(x2);
@@ -893,17 +975,33 @@ impl MonoTarget {
             if e1 != e2 + PRECISION {
                 return;
             }
-            let is_wide = x2 - x1 >= PRECISION_HALF;
-            // Upper stub.
-            if left.next == right.index && left.lines_left == 0 && !(left.overshoot_top && is_wide)
-            {
-                return;
+            let mode = left.drop_out_mode;
+            if matches!(mode, DropOutMode::Simple | DropOutMode::Smart) {
+                // Not at the ends of strokes.
+                let is_wide = x2 - x1 >= PRECISION_HALF;
+                // Upper stub.
+                if left.next == right.index
+                    && left.lines_left == 0
+                    && !(left.overshoot_top && is_wide)
+                {
+                    return;
+                }
+                // Lower stub.
+                if right.next == left.index
+                    && left.start == y
+                    && !(left.overshoot_bottom && is_wide)
+                {
+                    return;
+                }
             }
-            // Lower stub.
-            if right.next == left.index && left.start == y && !(left.overshoot_bottom && is_wide) {
-                return;
-            }
-            pixel = e2;
+            pixel = match mode {
+                DropOutMode::Simple | DropOutMode::SimpleWithStubs => e2,
+                // The one that is nearer.
+                DropOutMode::Smart | DropOutMode::SmartWithStubs => {
+                    floor((x1 + x2 - 1) / 2 + PRECISION_HALF)
+                }
+                DropOutMode::None => return,
+            };
 
             // Inside of the bitmap rather than outside of it.
             if pixel < 0 {
@@ -929,11 +1027,18 @@ struct ActiveProfile {
     lines_left: usize,
     overshoot_top: bool,
     overshoot_bottom: bool,
+    drop_out_mode: DropOutMode,
     x: i64,
 }
 
 /// `ft_black_render`
-fn render_mono(outline: &Outline, columns: usize, lines: usize, pitch: usize) -> Option<Vec<u8>> {
+fn render_mono(
+    outline: &Outline,
+    columns: usize,
+    lines: usize,
+    pitch: usize,
+    drop_out_modes: &[DropOutMode],
+) -> Option<Vec<u8>> {
     // Pixel centers are at whole coordinates.
     let mut outline = outline.clone();
     for point in &mut outline.points {
@@ -953,6 +1058,8 @@ fn render_mono(outline: &Outline, columns: usize, lines: usize, pitch: usize) ->
         let scan_lines = if flipped { columns } else { lines };
         let mut raster = MonoRaster {
             flipped,
+            drop_out_modes: drop_out_modes.iter(),
+            drop_out_mode: DropOutMode::default(),
             max_y: (scan_lines as i64 - 1) * PRECISION,
             profiles: Vec::new(),
             first_profile: 0,
@@ -1000,6 +1107,7 @@ fn draw_sweep(profiles: &mut [Profile], scan_lines: usize, target: &mut MonoTarg
                 lines_left: 0,
                 overshoot_top: profile.overshoot_top,
                 overshoot_bottom: profile.overshoot_bottom,
+                drop_out_mode: profile.drop_out_mode,
                 x: 0,
             });
         }

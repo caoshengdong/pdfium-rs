@@ -10,16 +10,16 @@
 //! `face` crate does; this adds the glyph bitmaps, the glyph paths and the
 //! tables that have their own readers here.
 //!
-//! PDFium runs the instructions of TrueType fonts and the hints of OpenType
-//! CFF fonts when it draws a glyph bitmap. The `face` crate has neither, so
-//! the glyphs of these fonts are drawn as they are designed.
+//! PDFium applies the instructions of TrueType fonts and the hints of OpenType
+//! CFF fonts when it draws a glyph bitmap. The `face` crate does the former
+//! only, so the glyphs of CFF fonts are drawn as they are designed.
 
 use std::cell::RefCell;
 use std::fmt;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
-use face::{FaceData, FixedMatrix, Outline, OutlineSink, Vector};
+use face::{FaceData, FixedMatrix, Glyph, OutlineSink, Vector};
 use fxcrt::safe_types::CheckedNumeric;
 use fxcrt::{Matrix, Point, PointF};
 
@@ -30,7 +30,7 @@ use crate::font_glyph_cache::GlyphCache;
 use crate::font_gsub_table::CttGsubTable;
 use crate::font_mapper::FontCacheEntry;
 use crate::font_name_table::CttNameTable;
-use crate::font_raster::{is_matrix_applied, render_outline};
+use crate::font_raster::{is_matrix_applied, render_glyph};
 use crate::font_subst::SubstFont;
 use crate::font_util::{
     FONT_STYLE_FIXED_PITCH, FONT_STYLE_FORCE_BOLD, FONT_STYLE_ITALIC, FONT_STYLE_SERIF,
@@ -298,23 +298,42 @@ impl Face {
             )?;
         }
 
-        let mut outline = self
-            .load_glyph_scaled(
-                glyph_index,
-                64,
-                64,
-                Some(&ft_matrix).filter(|matrix| is_matrix_applied(matrix)),
-            )?
-            .outline;
+        let mut glyph = self.load_glyph_for_render(
+            glyph_index,
+            Some(&ft_matrix).filter(|matrix| is_matrix_applied(matrix)),
+        )?;
         if embolden_level > 0 {
             // An outline that cannot be emboldened stays as it is.
-            let _ = outline.embolden(i64::from(embolden_level));
+            let _ = glyph.outline.embolden(i64::from(embolden_level));
         }
-        Self::rasterize(outline, anti_alias)
+        Self::rasterize(glyph, anti_alias)
     }
 
-    fn rasterize(outline: Outline, anti_alias: FontAntiAliasingMode) -> Option<GlyphBitmap> {
-        let glyph = render_outline(outline, anti_alias)?;
+    /// The glyph at 64 pixels per em. The instructions of the font are run
+    /// if it has an sfnt around it; if they fail, the glyph is taken as it is
+    /// designed.
+    fn load_glyph_for_render(
+        &self,
+        glyph_index: u32,
+        matrix: Option<&FixedMatrix>,
+    ) -> Option<Glyph> {
+        if !self.is_tt_ot() {
+            return self.load_glyph_scaled(glyph_index, 64, 64, matrix);
+        }
+        self.load_glyph_hinted(glyph_index, 64, 64, matrix, true)
+            .or_else(|| {
+                // FreeType does not load the glyphs of a tricky font without
+                // its instructions, but no longer minds their mistakes.
+                if self.is_tricky() {
+                    self.load_glyph_hinted(glyph_index, 64, 64, matrix, false)
+                } else {
+                    self.load_glyph_scaled(glyph_index, 64, 64, matrix)
+                }
+            })
+    }
+
+    fn rasterize(glyph: Glyph, anti_alias: FontAntiAliasingMode) -> Option<GlyphBitmap> {
+        let glyph = render_glyph(glyph, anti_alias)?;
         let format = if anti_alias == FontAntiAliasingMode::Mono {
             DibFormat::Mask1bpp
         } else {

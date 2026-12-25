@@ -10,7 +10,7 @@
 //! (every axis at its default) is read: `blend` keeps its values and drops
 //! their deltas.
 
-use crate::cff::{FdSelect, Index, Operand, parse_cff2_dict, subr_bias};
+use crate::cff::{FdSelect, Index, ObjectTable, Operand, parse_cff2_dict, subr_bias};
 use crate::charstring::{CharstringSource, GlyphProgramResult, run_charstring};
 
 fn be16(d: &[u8], pos: usize) -> Option<u16> {
@@ -30,7 +30,7 @@ fn offset(o: &[Operand], i: usize) -> Option<usize> {
 /// A Font DICT of the FDArray: the Private DICT of some of the glyphs.
 #[derive(Clone, Debug, Default)]
 struct SubFont {
-    local_subrs: Index,
+    local_subrs: ObjectTable,
     vsindex: u32,
 }
 
@@ -38,7 +38,7 @@ struct SubFont {
 #[derive(Clone, Debug)]
 pub(crate) struct Cff2Font {
     pub num_glyphs: u32,
-    global_subrs: Index,
+    global_subrs: ObjectTable,
     charstrings: Index,
     subfonts: Vec<SubFont>,
     fd_select: FdSelect,
@@ -72,7 +72,7 @@ impl Cff2Font {
             _ => {}
         })?;
 
-        let global_subrs = Index::parse_cff2(d, header_size + top_size)?;
+        let global_subrs = ObjectTable::new(d, Index::parse_cff2(d, header_size + top_size)?);
         if charstrings_offset == 0 || fd_array_offset == 0 {
             return None;
         }
@@ -103,7 +103,7 @@ impl Cff2Font {
                     _ => {}
                 })?;
                 if subrs_offset != 0 {
-                    sub.local_subrs = Index::parse_cff2(d, start.checked_add(subrs_offset)?)?;
+                    sub.local_subrs = ObjectTable::new(d, Index::parse_cff2(d, start.checked_add(subrs_offset)?)?);
                 }
             }
             subfonts.push(sub);
@@ -157,12 +157,12 @@ impl CharstringSource for Source<'_> {
     }
     fn local_subr(&self, number: i32) -> Option<&[u8]> {
         let index = &self.sub.local_subrs;
-        let idx = number.checked_add(subr_bias(index.count))?;
+        let idx = number.checked_add(subr_bias(index.count()))?;
         index.get(self.data, u32::try_from(idx).ok()?)
     }
     fn global_subr(&self, number: i32) -> Option<&[u8]> {
         let index = &self.font.global_subrs;
-        let idx = number.checked_add(subr_bias(index.count))?;
+        let idx = number.checked_add(subr_bias(index.count()))?;
         index.get(self.data, u32::try_from(idx).ok()?)
     }
     fn seac_component(&self, _code: i32) -> Option<&[u8]> {

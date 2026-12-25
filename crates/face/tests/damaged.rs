@@ -11,22 +11,8 @@ mod common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use common::Random;
 use face::{Face, FontEncoding};
-
-/// xorshift64*: the same damage on every run.
-struct Random(u64);
-
-impl Random {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
-    }
-}
 
 /// Asks a face everything `CFX_Face` asks. Gives 1 if the font opened.
 fn exercise(data: Rc<[u8]>, face_index: u32) -> usize {
@@ -142,6 +128,7 @@ fn exercise(data: Rc<[u8]>, face_index: u32) -> usize {
             let _ = face.load_glyph_outline(glyph_index, -21, false, 106);
             let _ = face.load_glyph_outline(glyph_index, 58, true, i64::MAX);
             let _ = face.load_glyph_scaled(glyph_index, u32::MAX, 0, None);
+            let _ = face.load_glyph_hinted(glyph_index, 64, 64, None, true);
         }
     }
     let _ = face.get_name_index(b"A");

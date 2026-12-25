@@ -77,11 +77,36 @@ pub(crate) struct Programs<'a> {
     pub cvt_program: &'a [u8],
     /// `cvt `: big-endian 16-bit numbers in font units.
     pub cvt: &'a [u8],
+    /// `gasp`: how the font wants to be smoothed at which size.
+    pub smoothing: &'a [u8],
     pub max_profile: MaxProfile,
     pub num_glyphs: u32,
     /// The font cannot be shown without its instructions; they get the full
     /// say.
     pub is_tricky: bool,
+}
+
+impl Programs<'_> {
+    /// What `GETINFO` says about smoothing along y ("symmetrical
+    /// smoothing"): what `gasp` wants, or else yes above 20 pixels, as
+    /// DirectWrite has it.
+    fn is_smooth_along_y(&self, y_ppem: i64) -> bool {
+        const SYMMETRIC_GRIDFIT: u16 = 4;
+        const SYMMETRIC_SMOOTHING: u16 = 8;
+        let word = |at: usize| Some(u16::from_be_bytes(*self.smoothing.get(at..)?.first_chunk::<2>()?));
+        let count = usize::from(word(2).unwrap_or(0));
+        let flags = if self.smoothing.len() < 4 + count * 4 {
+            None
+        } else {
+            (0..count)
+                .find(|i| word(4 + i * 4).is_some_and(|max| y_ppem <= i64::from(max)))
+                .and_then(|i| word(6 + i * 4))
+        };
+        match flags {
+            Some(flags) if flags & (SYMMETRIC_GRIDFIT | SYMMETRIC_SMOOTHING) != 0 => flags & SYMMETRIC_SMOOTHING != 0,
+            _ => y_ppem > 20,
+        }
+    }
 }
 
 /// `FT_Size_Metrics`: what a glyph is scaled by.
@@ -346,7 +371,7 @@ impl Hinter {
 
     /// `tt_size_init_bytecode`: forgets everything and runs the font
     /// program.
-    fn run_font_program(&mut self, programs: &Programs) -> Result {
+    fn run_font_program(&mut self, programs: &Programs, pedantic: bool) -> Result {
         let profile = &programs.max_profile;
         self.function_defs.clear();
         self.instruction_defs.clear();
@@ -369,7 +394,9 @@ impl Hinter {
             contours: Vec::new(),
         };
         self.stack.clear();
-        self.stack.resize(usize::from(profile.max_stack_elements) + 32, 0);
+        // Fonts are known to ask for too little.
+        let stack_size = usize::from(profile.max_stack_elements);
+        self.stack.resize(stack_size + (stack_size / 2).max(128), 0);
         self.gs = GraphicsState::default();
         self.period = 64;
         self.phase = 0;
@@ -377,6 +404,10 @@ impl Hinter {
         if programs.font_program.is_empty() {
             return Ok(());
         }
+        // FreeType only looks here how the font is to be taken. So this stays
+        // as it is for the first glyph, and has no effect in a font without
+        // a font program.
+        self.pedantic = pedantic;
 
         // The font program does not know the size.
         let (metrics, ppem, scale) = (self.metrics, self.ppem, self.scale);
@@ -408,7 +439,7 @@ impl Hinter {
         self.storage.fill(0);
         self.gs = GraphicsState::default();
         let scale = self.scale;
-        for (value, bytes) in self.cvt.iter_mut().zip(programs.cvt.chunks_exact(2)) {
+        for (value, bytes) in self.cvt.iter_mut().zip(programs.cvt.as_chunks::<2>().0) {
             *value = mul_fix(i64::from(i16::from_be_bytes([bytes[0], bytes[1]])), scale);
         }
         if programs.cvt_program.is_empty() {
@@ -445,14 +476,13 @@ impl Hinter {
         if self.wasted_work > MAX_WASTED_WORK {
             return Err(HintError);
         }
-        self.pedantic = pedantic;
         self.backward_compatibility = false;
         self.work = 0;
         let result = match self.font_program_result {
             Some(result) => result,
             None => {
                 self.cvt_program_result = None;
-                let result = self.run_font_program(programs);
+                let result = self.run_font_program(programs, pedantic);
                 *self.font_program_result.insert(result)
             }
         };
@@ -531,10 +561,6 @@ impl Hinter {
         let (scan_control, scan_type) = (exec.gs.scan_control, exec.gs.scan_type);
         self.scan = (scan_control, scan_type);
         if let Err(error) = result {
-            // A failing program may have broken the tables of the font: its
-            // programs run again for the next glyph.
-            self.font_program_result = None;
-            self.cvt_program_result = None;
             self.wasted_work += self.work;
             if self.pedantic || self.work > MAX_WORK {
                 return Err(error);
@@ -664,6 +690,14 @@ const OP_IF: u8 = 0x58;
 const OP_EIF: u8 = 0x59;
 const OP_IDEF: u8 = 0x89;
 
+/// Which coordinates of a point a movement can change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Along {
+    X,
+    Y,
+    Both,
+}
+
 /// A program that runs: `TT_ExecContext`.
 struct Exec<'a> {
     hinter: &'a mut Hinter,
@@ -674,6 +708,7 @@ struct Exec<'a> {
     gs: GraphicsState,
     is_composite: bool,
     is_tricky: bool,
+    is_smooth_along_y: bool,
 
     x_scale: i64,
     y_scale: i64,
@@ -696,6 +731,7 @@ struct Exec<'a> {
     /// How far a point moves for each unit along the projection vector:
     /// 16.16 numbers.
     move_vector: Vector,
+    moves_along: Along,
     /// The factor for control values and sizes along the projection vector,
     /// if it is known.
     ratio: Option<i64>,
@@ -722,6 +758,7 @@ impl<'a> Exec<'a> {
             gs: hinter.gs,
             is_composite: false,
             is_tricky: programs.is_tricky,
+            is_smooth_along_y: programs.is_smooth_along_y(hinter.metrics.y_ppem),
             x_scale: hinter.metrics.x_scale,
             y_scale: hinter.metrics.y_scale,
             initial_range: range,
@@ -736,6 +773,7 @@ impl<'a> Exec<'a> {
             stack_size: hinter.stack.len(),
             call_stack: Vec::new(),
             move_vector: Vector::default(),
+            moves_along: Along::Both,
             ratio: None,
             iupx_called: false,
             iupy_called: false,
@@ -908,12 +946,15 @@ impl<'a> Exec<'a> {
     /// `Compute_Funcs`
     fn compute_funcs(&mut self) {
         let (free, proj) = (self.gs.free_vector, self.gs.proj_vector);
-        let f_dot_p = if free.x == ONE_2DOT14 {
-            proj.x
-        } else if free.y == ONE_2DOT14 {
-            proj.y
-        } else {
-            (proj.x * free.x + proj.y * free.y) >> 14
+        let mut f_dot_p = (proj.x * free.x + proj.y * free.y + 0x2000) >> 14;
+        // The vectors may be a bit shorter than 1.
+        if f_dot_p > ONE_2DOT14 - 3 {
+            f_dot_p = ONE_2DOT14;
+        }
+        self.moves_along = match f_dot_p {
+            ONE_2DOT14 if free.x == ONE_2DOT14 => Along::X,
+            ONE_2DOT14 if free.y == ONE_2DOT14 => Along::Y,
+            _ => Along::Both,
         };
         // Nothing moves if the freedom vector is so far off the projection
         // vector that points would go more than three times as far.
@@ -969,19 +1010,23 @@ impl<'a> Exec<'a> {
     fn move_point(&mut self, gep: u8, point: usize, distance: i64) {
         let (free, proj) = (self.gs.free_vector, self.gs.proj_vector);
         let by = self.move_vector;
+        if by == Vector::default() {
+            return;
+        }
         // Backward compatibility is for movements along x alone, or measured
         // with a part along y; FreeType lets others happen.
-        let is_free = proj.y == 0 && !(free.x == ONE_2DOT14 && proj.x > 0);
+        let along = self.moves_along;
+        let is_free = proj.y == 0 && along == Along::Both;
         let moves_x = is_free || !self.hinter.backward_compatibility;
         let moves_y = is_free || !self.is_done();
         let zone = self.zone_mut(gep);
-        if free.x != 0 {
+        if free.x != 0 && along != Along::Y {
             if moves_x {
                 zone.cur[point].x = zone.cur[point].x.wrapping_add(mul_fix(distance, by.x));
             }
             zone.tags[point] |= TOUCH_X;
         }
-        if free.y != 0 {
+        if free.y != 0 && along != Along::X {
             if moves_y {
                 zone.cur[point].y = zone.cur[point].y.wrapping_add(mul_fix(distance, by.y));
             }
@@ -992,10 +1037,14 @@ impl<'a> Exec<'a> {
     /// `func_move_orig`: the same for the original position of a point of
     /// the twilight zone.
     fn move_original(&mut self, gep: u8, point: usize, distance: i64) {
-        let by = self.move_vector;
+        let (by, along) = (self.move_vector, self.moves_along);
         let org = &mut self.zone_mut(gep).org[point];
-        org.x = org.x.wrapping_add(mul_fix(distance, by.x));
-        org.y = org.y.wrapping_add(mul_fix(distance, by.y));
+        if along != Along::Y {
+            org.x = org.x.wrapping_add(mul_fix(distance, by.x));
+        }
+        if along != Along::X {
+            org.y = org.y.wrapping_add(mul_fix(distance, by.y));
+        }
     }
 
     /// `Move_Zp2_Point`
@@ -1144,7 +1193,7 @@ impl<'a> Exec<'a> {
     }
 
     /// What a distance along the projection vector is as a control value.
-    fn to_cvt(&mut self, value: i64) -> i64 {
+    fn cvt_from(&mut self, value: i64) -> i64 {
         if self.is_stretched() { div_fix(value, self.current_ratio()) } else { value }
     }
 
@@ -1501,7 +1550,7 @@ impl<'a> Exec<'a> {
                 Some(index) => {
                     let value = self.arg(1);
                     let value =
-                        if opcode == 0x44 { self.to_cvt(value) } else { mul_fix(value, self.hinter.scale) };
+                        if opcode == 0x44 { self.cvt_from(value) } else { mul_fix(value, self.hinter.scale) };
                     self.cvt_mut()[index] = value;
                 }
                 None => self.invalid_reference()?,
@@ -1565,6 +1614,8 @@ impl<'a> Exec<'a> {
                 self.set_arg(0, ppem);
             }
             // MPS: the point size, for 72 dots per inch.
+            // MPS. FreeType keeps the last value for a size that the font has
+            // embedded bitmaps for; that is not followed.
             0x4C => self.set_arg(0, self.hinter.ppem * 64),
             0x4D => self.gs.auto_flip = true,
             0x4E => self.gs.auto_flip = false,
@@ -1587,9 +1638,8 @@ impl<'a> Exec<'a> {
             }
             // ODD, EVEN
             0x56 | 0x57 => {
-                let is_odd = self.round(self.arg(0)) & 127 == 64;
-                let is_even = self.round(self.arg(0)) & 127 == 0;
-                self.set_arg(0, i64::from(if opcode == 0x56 { is_odd } else { is_even }));
+                let is_odd = self.round(self.arg(0)) & 64 != 0;
+                self.set_arg(0, i64::from(is_odd == (opcode == 0x56)));
             }
             OP_IF => {
                 if self.arg(0) == 0 {
@@ -1709,8 +1759,10 @@ impl<'a> Exec<'a> {
                 // Hinting for subpixels, with subpixel positions,
                 // symmetrical smoothing and gray pixels. The glyph is never
                 // said to be rotated or stretched.
-                for (asked, answer) in [(6, 13), (10, 17), (11, 18), (12, 19)] {
-                    if selector & (1 << asked) != 0 {
+                for (asked, answer, is_so) in
+                    [(6, 13, true), (10, 17, true), (11, 18, self.is_smooth_along_y), (12, 19, true)]
+                {
+                    if is_so && selector & (1 << asked) != 0 {
                         info |= 1 << answer;
                     }
                 }
@@ -1766,7 +1818,7 @@ impl<'a> Exec<'a> {
         let code = self.code[self.range as usize];
         let data = &code[self.ip + offset..self.ip + offset + 2 * count];
         let target = self.hinter.stack.get_mut(self.args..self.args + count).ok_or(HintError)?;
-        for (value, bytes) in target.iter_mut().zip(data.chunks_exact(2)) {
+        for (value, bytes) in target.iter_mut().zip(data.as_chunks::<2>().0) {
             *value = i64::from(i16::from_be_bytes([bytes[0], bytes[1]]));
         }
         self.new_top = self.args + count;
@@ -1859,8 +1911,23 @@ impl<'a> Exec<'a> {
     }
 
     /// `FLIPPT`
+    /// Leaves the points `SLOOP` has asked for where they are, but takes
+    /// them from the stack if it has as many.
+    fn skip_points(&mut self) -> Result {
+        self.invalid_reference()?;
+        self.args = self.args.checked_sub(self.gs.loop_ as usize).unwrap_or(self.args);
+        self.gs.loop_ = 1;
+        self.new_top = self.args;
+        Ok(())
+    }
+
     fn ins_flippt(&mut self) -> Result {
         if self.is_done() {
+            if (self.top as i64) < self.gs.loop_ {
+                self.invalid_reference()?;
+            }
+            // Only takes the points from the stack.
+            self.args = self.args.checked_sub(self.gs.loop_ as usize).unwrap_or(self.args);
             self.gs.loop_ = 1;
             self.new_top = self.args;
             return Ok(());
@@ -1883,13 +1950,15 @@ impl<'a> Exec<'a> {
 
     /// `SHP`
     fn ins_shp(&mut self) -> Result {
-        if (self.top as i64) < self.gs.loop_ {
-            self.invalid_reference()?;
-            self.gs.loop_ = 1;
-            self.new_top = self.args;
-            return Ok(());
-        }
         let Some((dx, dy, ..)) = self.point_displacement()? else {
+            // FreeType keeps the loop count in this case, if the stack has
+            // the points.
+            let count = self.gs.loop_;
+            let has_points = self.top as i64 >= count;
+            self.skip_points()?;
+            if has_points {
+                self.gs.loop_ = count;
+            }
             return Ok(());
         };
         self.for_each_point(0, self.gs.gep2, |exec, point| exec.move_zp2_point(point, dx, dy, true))
@@ -1989,10 +2058,7 @@ impl<'a> Exec<'a> {
     fn ins_alignrp(&mut self) -> Result {
         let (gep0, gep1, rp0) = (self.gs.gep0, self.gs.gep1, self.gs.rp0);
         if rp0 >= self.n_points(gep0) {
-            self.invalid_reference()?;
-            self.gs.loop_ = 1;
-            self.new_top = self.args;
-            return Ok(());
+            return self.skip_points();
         }
         self.for_each_point(0, gep1, |exec, point| {
             let distance = exec.project(sub(exec.cur(gep1, point), exec.cur(gep0, rp0)));
@@ -2120,10 +2186,7 @@ impl<'a> Exec<'a> {
         let gs = self.gs;
         let twilight = gs.gep0 == 0 || gs.gep1 == 0 || gs.gep2 == 0;
         if (self.top as i64) < gs.loop_ || gs.rp1 >= self.n_points(gs.gep0) {
-            self.invalid_reference()?;
-            self.gs.loop_ = 1;
-            self.new_top = self.args;
-            return Ok(());
+            return self.skip_points();
         }
         // Distances in font units are enough here, if the scale is the same
         // both ways.
@@ -2211,18 +2274,20 @@ impl<'a> Exec<'a> {
     fn delta_exceptions(&mut self, extra_ppem: i64) -> Result<Vec<(i64, Option<i64>)>> {
         // Read as an unsigned number.
         let count = usize::try_from(self.arg(0)).unwrap_or(usize::MAX);
-        let ppem = self.current_ppem();
-        let mut exceptions = Vec::with_capacity(count.min(self.args / 2));
+        // The size, counted from the first one the instruction is for.
+        let ppem = self.current_ppem().wrapping_sub(self.gs.delta_base).wrapping_sub(extra_ppem);
+        if !(0..16).contains(&ppem) {
+            // Not for this size: the points are not even checked.
+            self.args -= count.min(self.args / 2) * 2;
+            self.new_top = self.args;
+            return Ok(Vec::new());
+        }
+        let count = count.min(self.args / 2);
+        let mut exceptions = Vec::with_capacity(count);
         for _ in 0..count {
-            if self.args < 2 {
-                self.invalid_reference()?;
-                self.args = 0;
-                break;
-            }
             let what = self.pop_more();
             let exception = self.pop_more();
-            let at = ((exception & 0xF0) >> 4) + extra_ppem + self.gs.delta_base;
-            let amount = (at == ppem).then(|| {
+            let amount = ((exception & 0xF0) >> 4 == ppem).then(|| {
                 let mut steps = (exception & 0xF) - 8;
                 if steps >= 0 {
                     steps += 1;
@@ -2236,6 +2301,11 @@ impl<'a> Exec<'a> {
         Ok(exceptions)
     }
 
+    /// Whether the stack has as many exceptions as a delta instruction says.
+    fn has_exceptions(&self) -> bool {
+        usize::try_from(self.arg(0)).is_ok_and(|count| count <= self.args / 2)
+    }
+
     /// `DELTAP1`, `DELTAP2`, `DELTAP3`
     fn ins_deltap(&mut self) -> Result {
         let extra_ppem = match self.opcode {
@@ -2244,6 +2314,9 @@ impl<'a> Exec<'a> {
             _ => 32,
         };
         let gep0 = self.gs.gep0;
+        if !self.has_exceptions() {
+            self.invalid_reference()?;
+        }
         for (point, amount) in self.delta_exceptions(extra_ppem)? {
             let point = usize::from(point as u16);
             if point >= self.n_points(gep0) {
@@ -2260,16 +2333,24 @@ impl<'a> Exec<'a> {
     /// `DELTAC1`, `DELTAC2`, `DELTAC3`
     fn ins_deltac(&mut self) -> Result {
         let extra_ppem = i64::from(self.opcode - 0x73) * 16;
+        let has_exceptions = self.has_exceptions();
+        let had_copy = self.hinter.size_cvt.is_some();
         for (index, amount) in self.delta_exceptions(extra_ppem)? {
             match (Self::table_index(index, self.hinter.cvt.len()), amount) {
                 (Some(index), Some(amount)) => {
-                    let amount = self.to_cvt(amount);
+                    let amount = self.cvt_from(amount);
                     let value = &mut self.cvt_mut()[index];
                     *value = value.wrapping_add(amount);
                 }
                 (Some(_), None) => {}
                 (None, _) => self.invalid_reference()?,
             }
+        }
+        // FreeType forgets the error when it copies the table for the first
+        // change a glyph makes.
+        let is_forgotten = !had_copy && self.hinter.size_cvt.is_some();
+        if !has_exceptions && !is_forgotten {
+            self.invalid_reference()?;
         }
         Ok(())
     }

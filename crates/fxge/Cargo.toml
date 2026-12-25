@@ -12,10 +12,8 @@ name = "fxge"
 [dependencies]
 fxcrt = { workspace = true }
 agg = { workspace = true }
-fxcodec = { workspace = true }
 fontdata = { workspace = true }
 face = { workspace = true }
-ttf-parser = { workspace = true }
 
 [lints]
 workspace = true

@@ -20,11 +20,14 @@ index=0
 for name in Fixed FixedBold FixedBoldItalic FixedItalic \
     Sans SansBold SansBoldItalic SansItalic \
     Serif SerifBold SerifBoldItalic SerifItalic Symbol Dingbats; do
-  "$out/glyph_bitmaps" "$fonts/Foxit$name.cff" "$here/glyph_bitmaps_configs.txt" "$out/$index" &
+  "$out/glyph_bitmaps" "$fonts/Foxit$name.cff" "$here/glyph_bitmaps_configs.txt" "$out/$index" 0 &
   index=$((index + 1))
 done
-"$out/glyph_bitmaps" "$fonts/FoxitSerifMM.pfb" "$here/glyph_bitmaps_configs.txt" "$out/14" &
-"$out/glyph_bitmaps" "$fonts/FoxitSansMM.pfb" "$here/glyph_bitmaps_configs.txt" "$out/15" &
+"$out/glyph_bitmaps" "$fonts/FoxitSerifMM.pfb" "$here/glyph_bitmaps_configs.txt" "$out/14" 0 &
+"$out/glyph_bitmaps" "$fonts/FoxitSansMM.pfb" "$here/glyph_bitmaps_configs.txt" "$out/15" 0 &
 # TrueType outlines, for the curves they have.
-"$out/glyph_bitmaps" "$here/../resources/fonts/roboto.ttf" "$here/glyph_bitmaps_configs.txt" "$out/16" &
+"$out/glyph_bitmaps" "$here/../resources/fonts/roboto.ttf" "$here/glyph_bitmaps_configs.txt" "$out/16" 0 &
+# TrueType fonts with their instructions; the first has overlapping contours.
+"$out/glyph_bitmaps" "$here/../resources/fonts/bug_377948405.ttf" "$here/glyph_bitmaps_configs.txt" "$out/17" 1 &
+"$out/glyph_bitmaps" "/System/Library/Fonts/Supplemental/Arial.ttf" "$here/glyph_bitmaps_configs.txt" "$out/18" 1 &
 wait

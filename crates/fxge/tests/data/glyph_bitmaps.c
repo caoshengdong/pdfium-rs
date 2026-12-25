@@ -3,10 +3,10 @@
 // found in the LICENSE file.
 //
 // Draws all glyphs of a font with FreeType the way CFX_Face::RenderGlyph()
-// does, without hinting, as a reference for tests/glyph_bitmap_reference.rs.
+// does, as a reference for tests/glyph_bitmap_reference.rs.
 // make_glyph_bitmaps.sh builds and runs this.
 //
-// Usage: glyph_bitmaps <font> <configurations> <output>
+// Usage: glyph_bitmaps <font> <configurations> <output> <hinted 0|1>
 //
 // The configurations are lines of "xx xy yx yy level": the matrix that
 // ComputeFTMatrix() returns and the emboldening level. The output has, for
@@ -71,8 +71,16 @@ static int render_lcd(FT_Library lib, FT_Outline* outline, FILE* f) {
   return error;
 }
 
+static int has_scan_type(const FT_Outline* outline) {
+  for (int n = 0, start = 0; n < outline->n_contours; n++) {
+    if (outline->tags[start] & FT_CURVE_TAG_HAS_SCANMODE) return 1;
+    start = outline->contours[n] + 1;
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
-  if (argc != 4) return 2;
+  if (argc != 5) return 2;
   FT_Library lib;
   FT_Face face;
   if (FT_Init_FreeType(&lib) || FT_New_Face(lib, argv[1], 0, &face)) return 1;
@@ -82,12 +90,23 @@ int main(int argc, char** argv) {
   FT_Set_Pixel_Sizes(face, 64, 64);
   FT_Matrix m;
   long level;
+  // PDFium's FreeType has no auto-hinter.
+  int flags = FT_LOAD_NO_BITMAP | FT_LOAD_NO_AUTOHINT | FT_LOAD_PEDANTIC;
+  if (!atoi(argv[4])) flags |= FT_LOAD_NO_HINTING;
   while (fscanf(configs, "%ld %ld %ld %ld %ld", &m.xx, &m.xy, &m.yx, &m.yy, &level) == 5) {
     FT_Set_Transform(face, &m, 0);
     for (int mode = 0; mode < 3; mode++) {
       for (FT_Long gid = 0; gid < face->num_glyphs; gid++) {
         FT_GlyphSlot glyph = face->glyph;
-        int failed = FT_Load_Glyph(face, gid, FT_LOAD_NO_BITMAP | FT_LOAD_PEDANTIC | FT_LOAD_NO_HINTING);
+        int failed = FT_Load_Glyph(face, gid, flags);
+        if (!failed && mode == 1 && !has_scan_type(&glyph->outline)) {
+          // FreeType takes the drop-out control of a glyph without
+          // instructions from the glyph before it, the port does not. After a
+          // change of the size it is that of the font.
+          FT_Set_Pixel_Sizes(face, 1, 1);
+          FT_Set_Pixel_Sizes(face, 64, 64);
+          failed = FT_Load_Glyph(face, gid, flags);
+        }
         if (failed) failed = FT_Load_Glyph(face, gid, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING);
         if (!failed && level > 0) FT_Outline_Embolden(&glyph->outline, level);
         if (!failed && mode == 2) {
