@@ -88,12 +88,23 @@ fn read_reference(renders: &Path, name: &str) -> Option<Reference> {
 fn references(file: &Path, options: &Options) -> Vec<(i32, bool, Reference)> {
     let file_name = file.file_name().unwrap_or_default().to_string_lossy();
     let mut found = Vec::new();
-    for page in 0..100 {
+    // A page PDFium could not load has no render, so a gap is not the end.
+    let mut missing = 0;
+    for page in 0.. {
+        let before = found.len();
         for kind in ["plain", "annot"] {
             let name = format!("{file_name}.{page}.{kind}");
             if let Some(reference) = read_reference(&options.renders, &name) {
                 found.push((page, kind == "annot", reference));
             }
+        }
+        missing = if found.len() == before {
+            missing + 1
+        } else {
+            0
+        };
+        if missing > 100 {
+            break;
         }
     }
     found

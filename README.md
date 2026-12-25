@@ -6,7 +6,7 @@
 
 ## Status
 
-Work in progress, and young: it opens files, draws pages, and extracts and searches text, but it has been tried on small test files far more than on real documents. It does not fill in forms, does not make appearances for annotations that have none, and does not edit or save. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
+Work in progress, and young: it opens files, draws pages, and extracts and searches text, but of real documents it has seen very few. It does not fill in forms, does not make appearances for annotations that have none, and does not edit or save. "Checked" says what a crate's results were compared with, besides the unit tests that were ported from PDFium; all of it was done on macOS (arm64).
 
 | Crate | Ports | State |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Work in progress, and young: it opens files, draws pages, and extracts and searc
 | `fpdftext` | `core/fpdftext`: text extraction, search, web links | done; checked with PDFium on its own test files, not on large real documents |
 | `pdfium` | not a port: a small interface over the others | the crate to use |
 
-How close the drawing is: 1082 images of PDFium's own test pages (529 files; 340 of the images are blank) were compared with PDFium's on macOS. 1065 have the same value in every pixel. Of the other 17, 11 show annotations for which PDFium makes an appearance, and 6 have text in an OpenType CFF font. On the same machine text pages take 1.1 to 1.2 times as long as with PDFium, and small pages with an image 2 to 3 times.
+How close the drawing is: 1082 images of PDFium's own test pages (529 files; 340 of the images are blank) were compared with PDFium's on macOS. 1065 have the same value in every pixel. Of the other 17, 11 show annotations for which PDFium makes an appearance, and 6 have text in an OpenType CFF font. One real book of 314 pages was the same in every pixel at three sizes, once turned by a quarter, and in all of its 210,623 characters. On the same machine text pages take 1.1 to 1.2 times as long as with PDFium, and small pages with an image 2 to 3 times.
 
 Not planned for now: editing and saving, XFA, JavaScript, the Skia backend.
 
