@@ -1,0 +1,21 @@
+[package]
+name = "pdfium-rs-page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "PDFium's page model (core/fpdfapi/page): content streams, page objects, colors, images."
+
+[lib]
+name = "fpdf_page"
+
+[dependencies]
+fxcrt = { workspace = true }
+fxge = { workspace = true }
+fxcodec = { workspace = true }
+jbig2 = { workspace = true }
+parser = { workspace = true }
+font = { workspace = true }
+
+[lints]
+workspace = true

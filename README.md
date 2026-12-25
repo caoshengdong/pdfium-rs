@@ -13,7 +13,7 @@ Work in progress: it reads PDF files, but **it cannot draw a page or extract tex
 | `fxcrt` | `core/fxcrt`: coordinates, strings, numbers, streams, Unicode data, bidi | done |
 | `fdrm` | `core/fdrm`: RC4, AES, MD5, SHA | done; checked with the published test vectors and OpenSSL |
 | `agg` | `third_party/agg23`: the rasterizer | done; checked with the C++ |
-| `fxcodec` | `core/fxcodec`: Flate, LZW, predictors, run length, CCITT fax, JPEG, ICC | done except JPEG 2000; damaged JPEG data can decode differently from libjpeg-turbo |
+| `fxcodec` | `core/fxcodec`: Flate, LZW, predictors, run length, CCITT fax, JPEG, JPEG 2000, ICC | done; damaged JPEG data can decode differently from libjpeg-turbo |
 | `jbig2` | `core/fxcodec/jbig2` | done; checked with jbig2dec, not with PDFium |
 | `lcms` | `third_party/lcms`: the colour transforms PDFium asks of Little CMS | done; checked with the C |
 | `cmaps` | `core/fpdfapi/cmaps`: predefined CMaps | done; checked with the C++ |
@@ -22,9 +22,9 @@ Work in progress: it reads PDF files, but **it cannot draw a page or extract tex
 | `fxge` | `core/fxge`: paths, bitmaps, compositing, fonts, text, the AGG device | done; graphics checked with the C++; small text in TrueType fonts differs from PDFium until hinting is there |
 | `parser` | `core/fpdfapi/parser`: objects, syntax, cross references, encryption, filters | done; checked with PDFium on 313 files |
 | `fpdfdoc` | `core/fpdfdoc`: outline, destinations, links, page labels, annotations as data | done for reading; no forms, no structure tree |
-| `openjpeg` | `third_party/libopenjpeg`: the JPEG 2000 decoder | in progress, not published yet |
+| `openjpeg` | `third_party/libopenjpeg`: the JPEG 2000 decoder | done; checked with the C |
 | `font` | `core/fpdfapi/font`: encodings, CMaps, the font classes | done; checked with PDFium |
-| `page` | `core/fpdfapi/page`: content streams, page objects, colors, images | written, waits for `openjpeg`, not published yet |
+| `page` | `core/fpdfapi/page`: content streams, page objects, colors, images | done for reading; page objects checked with PDFium |
 | `render` | `core/fpdfapi/render` | in progress, not published yet |
 | `fpdftext` | `core/fpdftext`: text extraction and search | in progress, not published yet |
 | `pdfium` | the public face | not started |

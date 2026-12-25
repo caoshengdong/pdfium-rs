@@ -11,6 +11,7 @@ name = "fxcodec"
 
 [dependencies]
 fxcrt = { workspace = true }
+openjpeg = { workspace = true }
 lcms = { workspace = true }
 miniz_oxide = { workspace = true }
 zune-jpeg = { workspace = true }

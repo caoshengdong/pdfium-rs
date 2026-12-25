@@ -1,0 +1,15 @@
+# Cases whose answers come from Adobe's CMYK table. See cases.txt.
+
+# DeviceCMYK through the CMYK table
+cs /DeviceCMYK ; rgb 0 0 0 0 ; rgb 0 0 0 1 ; rgb 1 0 0 0 ; rgb 0 1 0 0 ; rgb 0 0 1 0 ; rgb 1 1 1 1 ; rgb 0.6 0.5 0.3 0.9 ; rgb 0.15 0.5 0 0.9 ; rgb 0.15 0.5 1 0 ; rgb 0.15 0.5 1.5 -0.6 ; rgb 0.33 0.66 0.99 0.11 ; line 0 <00000000000000ffff00000000ff00000000ff0099804de610203040ffffffff>
+cs /CMYK ; rgb 0 0 0 0 ; rgb 0 0 0 1 ; rgb 1 0 0 0 ; rgb 0 1 0 0 ; rgb 0 0 1 0 ; rgb 1 1 1 1 ; rgb 0.6 0.5 0.3 0.9 ; rgb 0.15 0.5 0 0.9 ; rgb 0.15 0.5 1 0 ; rgb 0.15 0.5 1.5 -0.6 ; rgb 0.33 0.66 0.99 0.11
+cs [ /ICCBased stream <00> << /N 4 >> ] ; rgb 0 0 0 0 ; rgb 0 0 0 1 ; rgb 1 0 0 0 ; rgb 0 1 0 0 ; rgb 0 0 1 0 ; rgb 1 1 1 1 ; rgb 0.6 0.5 0.3 0.9 ; rgb 0.15 0.5 0 0.9 ; rgb 0.15 0.5 1 0 ; rgb 0.15 0.5 1.5 -0.6 ; rgb 0.33 0.66 0.99 0.11 ; line 0 <00000000000000ffff00000000ff00000000ff0099804de610203040ffffffff>
+cs [ /ICCBased stream <00> << /N 3 /Alternate /DeviceCMYK >> ] ; rgb 0 0 0 ; rgb 1 1 1 ; rgb 1 0 0 ; rgb 0 1 0 ; rgb 0 0 1 ; rgb 0.2 0.4 0.6 ; rgb 0.9 0.5 0.1 ; rgb 1.5 -0.5 0.5 ; rgb 0.01 0.02 0.003
+cs [ /ICCBased stream <00> << /N 4 /Alternate /DeviceRGB >> ] ; rgb 0 0 0 0 ; rgb 0 0 0 1 ; rgb 1 0 0 0 ; rgb 0 1 0 0 ; rgb 0 0 1 0 ; rgb 1 1 1 1 ; rgb 0.6 0.5 0.3 0.9 ; rgb 0.15 0.5 0 0.9 ; rgb 0.15 0.5 1 0 ; rgb 0.15 0.5 1.5 -0.6 ; rgb 0.33 0.66 0.99 0.11 ; line 0 <00000000000000ffff00000000ff00000000ff0099804de610203040ffffffff>
+cs [ /Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 0 ] /C1 [ 0.2 0.9 0.4 0.1 ] /N 1 >> ] ; rgb 0 ; rgb 0.25 ; rgb 0.5 ; rgb 1 ; rgb 2 ; rgb -1 ; line 0 <00014080c8ff>
+cs [ /Separation /Spot /DeviceCMYK 5 ] ; rgb 0 ; rgb 0.25 ; rgb 0.5 ; rgb 1 ; rgb 2 ; rgb -1
+cs [ /DeviceN [ /Only ] /DeviceCMYK << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 0 ] /C1 [ 0.2 0.9 0.4 0.1 ] /N 1 >> ] ; rgb 0 ; rgb 0.25 ; rgb 0.5 ; rgb 1 ; rgb 2 ; rgb -1
+cs [ /Indexed /DeviceCMYK 2 <ff000000ff000000ff808080> ] ; rgb 0 ; rgb 1 ; rgb 2 ; rgb 3 ; line 0 <000102>
+csr /DeviceCMYK ; << /ColorSpace << /DefaultCMYK /DeviceRGB >> >> ; rgb 0 0 0 ; rgb 1 1 1 ; rgb 1 0 0 ; rgb 0 1 0 ; rgb 0 0 1 ; rgb 0.2 0.4 0.6 ; rgb 0.9 0.5 0.1 ; rgb 1.5 -0.5 0.5 ; rgb 0.01 0.02 0.003
+csr /DeviceGray ; << /ColorSpace << /DefaultGray /DeviceCMYK >> >> ; rgb 0 0 0 0 ; rgb 0 0 0 1 ; rgb 1 0 0 0 ; rgb 0 1 0 0 ; rgb 0 0 1 0 ; rgb 1 1 1 1 ; rgb 0.6 0.5 0.3 0.9 ; rgb 0.15 0.5 0 0.9 ; rgb 0.15 0.5 1 0 ; rgb 0.15 0.5 1.5 -0.6 ; rgb 0.33 0.66 0.99 0.11
+sh stream <2972bb044d96df2871ba034c95de2770b9024b94dd266fb8014a93dc256eb7004992db246db6ff4891da236cb5fe4790d9226bb4fd468fd8216ab3fc458ed720> << /ShadingType 4 /ColorSpace /DeviceCMYK /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [ 0 1 0 1 0 1 0 1 0 1 0 1 ] >> ; v v v v v v v e

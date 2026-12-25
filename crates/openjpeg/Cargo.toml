@@ -1,0 +1,15 @@
+[package]
+name = "pdfium-rs-openjpeg"
+version.workspace = true
+edition.workspace = true
+license = "BSD-2-Clause"
+repository.workspace = true
+description = "The JPEG 2000 decoder of OpenJPEG 2.5.4 as PDFium carries it (third_party/libopenjpeg)."
+
+[lib]
+name = "openjpeg"
+
+[dependencies]
+
+[lints]
+workspace = true

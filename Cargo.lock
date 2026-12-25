@@ -71,6 +71,7 @@ dependencies = [
  "miniz_oxide",
  "pdfium-rs-fxcrt",
  "pdfium-rs-lcms",
+ "pdfium-rs-openjpeg",
  "zune-jpeg",
 ]
 
@@ -101,6 +102,22 @@ dependencies = [
 [[package]]
 name = "pdfium-rs-lcms"
 version = "0.1.0"
+
+[[package]]
+name = "pdfium-rs-openjpeg"
+version = "0.1.0"
+
+[[package]]
+name = "pdfium-rs-page"
+version = "0.1.0"
+dependencies = [
+ "pdfium-rs-font",
+ "pdfium-rs-fxcodec",
+ "pdfium-rs-fxcrt",
+ "pdfium-rs-fxge",
+ "pdfium-rs-jbig2",
+ "pdfium-rs-parser",
+]
 
 [[package]]
 name = "pdfium-rs-parser"
