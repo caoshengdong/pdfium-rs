@@ -10,8 +10,6 @@
 //! `CPDF_AnnotList` that need the renderer. The rest is
 //! [`fpdfdoc::annot`] and [`fpdfdoc::annot_list`].
 //!
-//! Appearances are drawn as the file has them. PDFium makes one for some
-//! annotations that have none (`CPDF_GenerateAP`), which is not ported.
 //! The form of an appearance is made for each drawing; PDFium keeps it in
 //! the annotation.
 
@@ -97,6 +95,10 @@ pub fn draw_in_context(
     if !annot.should_draw_annotation() {
         return false;
     }
+
+    // If for a reason the object is no longer hidden, but still does not
+    // have its "AP" generated, generate it now.
+    annot.generate_ap_if_needed(page.get_document());
 
     let Some((form, matrix)) = annot_get_matrix(page, annot, mode, user2device) else {
         return false;

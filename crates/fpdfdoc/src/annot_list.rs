@@ -20,10 +20,6 @@
 //! (`annotation_flags::HIDDEN`), if printing and it has not
 //! `annotation_flags::PRINT`, or if not printing and it has
 //! `annotation_flags::NO_VIEW`.
-//!
-//! Left out too is the making of appearance streams for the widgets of text
-//! and choice fields of a form with /NeedAppearances
-//! (`CPDF_GenerateAP::GenerateFormAP`, which needs fonts).
 
 use std::rc::Rc;
 
@@ -32,9 +28,12 @@ use parser::decode::pdf_decode_text;
 use parser::{Dictionary, Document, Name, Number, Object, PdfString};
 
 use crate::annot::{Annot, AnnotSubtype};
+use crate::generate_ap::{FormType, generate_form_ap};
 
 /// `pdfium::form_flags::kButtonPushbutton`
 const BUTTON_PUSHBUTTON: u32 = 1 << 16;
+/// `pdfium::form_flags::kChoiceCombo`
+const CHOICE_COMBO: u32 = 1 << 17;
 
 /// `PopupAppearsForAnnotType`
 fn popup_appears_for_annot_type(subtype: AnnotSubtype) -> bool {
@@ -125,7 +124,7 @@ fn create_popup_annot(document: &Document, page_width: f32, annot: &Annot) -> Op
 /// `GetFieldAttrRecursive` of cpdf_formfield.cpp
 /// (`CPDF_FormField::GetFieldAttrForDict`): an attribute of a field, which
 /// a field without it has from its /Parent.
-fn get_field_attr_for_dict(field_dict: &Rc<Dictionary>, name: &str) -> Option<Object> {
+pub(crate) fn get_field_attr_for_dict(field_dict: &Rc<Dictionary>, name: &str) -> Option<Object> {
     const GET_FIELD_MAX_RECURSION: i32 = 32;
     let mut field_dict = Rc::clone(field_dict);
     let mut level = 0;
@@ -141,11 +140,10 @@ fn get_field_attr_for_dict(field_dict: &Rc<Dictionary>, name: &str) -> Option<Ob
     }
 }
 
-/// `GenerateAP`, as far as it needs no fonts: a check box or radio button
-/// without an appearance state takes that of its parent. For a text field
-/// and for a choice field PDFium generates the appearance
-/// (`CPDF_GenerateAP::GenerateFormAP`); that is left out.
-fn generate_ap(annot_dict: &Rc<Dictionary>) {
+/// `GenerateAP`: makes the appearance of a text or choice field. A check
+/// box or radio button without an appearance state takes that of its
+/// parent.
+fn generate_ap(document: &Document, annot_dict: &Rc<Dictionary>) {
     if annot_dict.get_byte_string_for("Subtype") != "Widget" {
         return;
     }
@@ -156,14 +154,19 @@ fn generate_ap(annot_dict: &Rc<Dictionary>) {
 
     let field_type = field_type_obj.get_string();
     if field_type == "Tx" {
-        // Left out: `CPDF_GenerateAP::GenerateFormAP(kTextField)`.
+        generate_form_ap(document, annot_dict, FormType::TextField);
         return;
     }
 
     let flags = get_field_attr_for_dict(annot_dict, "Ff")
         .map_or(0, |field_flags_obj| field_flags_obj.get_integer() as u32);
     if field_type == "Ch" {
-        // Left out: `CPDF_GenerateAP::GenerateFormAP(kComboBox or kListBox)`.
+        let form_type = if flags & CHOICE_COMBO != 0 {
+            FormType::ComboBox
+        } else {
+            FormType::ListBox
+        };
+        generate_form_ap(document, annot_dict, form_type);
         return;
     }
 
@@ -233,7 +236,7 @@ impl AnnotList {
             // `CPDF_InteractiveForm::IsUpdateAPEnabled()` is true unless an
             // embedder turns it off, which nothing here does.
             if regenerate_ap && subtype == "Widget" && dict.get_dict_for("AP").is_none() {
-                generate_ap(&dict);
+                generate_ap(document, &dict);
             }
         }
 
@@ -284,10 +287,7 @@ impl AnnotList {
 mod tests {
     // Ported from PDFium: core/fpdfdoc/cpdf_annotlist_unittest.cpp
     //
-    // `ClosedPopupAppearanceObjects` is ported without its expectation that
-    // the text annotation was given an appearance, and `PopupRendering` is
-    // not ported: both need the generation of appearance streams and the
-    // renderer.
+    // `PopupRendering` needs the renderer and is there.
 
     use super::*;
     use parser::{Array, Boolean, Reference};
@@ -417,7 +417,7 @@ mod tests {
         {
             let list = fixture.list();
             assert_eq!(list.count(), 2);
-            // Not ported: the text annotation has an appearance generated.
+            assert!(list.get_at(0).unwrap().get_annot_dict().key_exist("AP"));
             assert!(!list.get_at(1).unwrap().get_annot_dict().key_exist("AP"));
         }
         let object_count = fixture.document.get_last_obj_num();

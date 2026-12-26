@@ -16,17 +16,20 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use fpdf_render::annot::{draw_appearance, draw_in_context};
 use fpdf_render::{
     ColorScheme, DocRenderData, PageRenderOptions, RenderContext, RenderControl, RenderProgress,
     RenderStatus, render_flags, render_page_bitmap,
 };
-use fxcrt::ByteString;
+use fpdfdoc::annot::{AnnotSubtype, AppearanceMode};
+use fpdfdoc::annot_list::AnnotList;
 use fxcrt::stream::ReadOnlySpanStream;
+use fxcrt::{ByteString, Matrix};
 use fxge::device::RenderDevice;
 use fxge::dib::{DIBitmap, DibFormat};
 use page::docpagedata::DocPageData;
 use page::page::Page;
-use parser::Document;
+use parser::{Array, Dictionary, Document, Name, PdfString};
 
 const BLACK: u32 = 0xff00_0000;
 const WHITE: u32 = 0xffff_ffff;
@@ -531,4 +534,62 @@ fn a_page_with_more_work_than_allowed_is_stopped() {
         )],
     ));
     assert!(is_stopped_with(1 << 26, &page));
+}
+
+// Ported from PDFium: core/fpdfdoc/cpdf_annotlist_unittest.cpp
+//
+// The pop-up of a comment is not drawn while it is closed. It is given its
+// appearance when it is drawn first, and keeps it.
+#[test]
+fn cpdf_popup_render_test_popup_rendering() {
+    for use_render_context in [false, true] {
+        let document = Document::new(Some(DocRenderData::new()), Some(DocPageData::new()));
+        document.set_root_for_testing(Some(Dictionary::new()));
+        let page_dict = Dictionary::new();
+        let annotation = Dictionary::new();
+        annotation.set_for("Subtype", Name::new("Text"));
+        annotation.set_for("Contents", PdfString::new("Regression comment".into()));
+        let annots = Array::new();
+        annots.append(&annotation);
+        page_dict.set_for("Annots", annots);
+        let page = Page::new(&document, Rc::clone(&page_dict)).unwrap();
+
+        let list = AnnotList::new(&document, &page_dict, page.get_page_width());
+        assert_eq!(list.count(), 2);
+        let popup = list.get_at(1).unwrap();
+        assert_eq!(popup.get_subtype(), AnnotSubtype::Popup);
+        assert!(!popup.get_annot_dict().key_exist("AP"));
+
+        // Whether something is drawn, and the blue, green and red in the
+        // middle.
+        let draw_popup = || {
+            let bitmap = new_bitmap(256, 256, WHITE);
+            let mut device =
+                RenderDevice::create_for_bitmap(Rc::clone(&bitmap), None, false).unwrap();
+            let (matrix, mode) = (Matrix::IDENTITY, AppearanceMode::Normal);
+            let result = if use_render_context {
+                let control = RenderControl::default();
+                let mut context = RenderContext::for_page(&page, &control);
+                let result = draw_in_context(popup, &page, &mut context, &matrix, mode);
+                context.render(&mut device, None, None);
+                result
+            } else {
+                draw_appearance(popup, &page, &mut device, &matrix, mode)
+            };
+            let middle = bitmap.borrow().scanline(128)[128 * 4..][..3].to_vec();
+            (result, middle)
+        };
+
+        assert_eq!(draw_popup(), (false, vec![0xff; 3]));
+        popup.set_open_state(true);
+        assert_eq!(draw_popup(), (true, vec![0, 0xff, 0xff]));
+        assert!(popup.get_annot_dict().key_exist("AP"));
+
+        let object_count = document.get_last_obj_num();
+        popup.set_open_state(false);
+        assert_eq!(draw_popup(), (false, vec![0xff; 3]));
+        popup.set_open_state(true);
+        assert_eq!(draw_popup(), (true, vec![0, 0xff, 0xff]));
+        assert_eq!(document.get_last_obj_num(), object_count);
+    }
 }

@@ -275,7 +275,8 @@ impl ByteString {
     ///
     /// PDFium takes the digits from dragonbox, this port from Rust's float
     /// formatting. Both give the shortest digits that round-trip and, among
-    /// those, the closest to the value, which is unique.
+    /// those, the closest to the value. If two are, dragonbox takes the even
+    /// one.
     pub fn format_float(value: f32) -> Self {
         // `kMaximumFloatToDecimalLength`, with the terminating NUL.
         const MAXIMUM_FLOAT_TO_DECIMAL_LENGTH: usize = 49;
@@ -300,7 +301,13 @@ impl ByteString {
 
         // `jkj::dragonbox::to_decimal` with trailing zeros removed: the
         // significand's digits and the decimal exponent of its last digit.
-        let scientific = format!("{value:e}");
+        // The shortest form of Rust rounds up between two that are as close;
+        // with a number of digits it takes the even one.
+        let shortest = format!("{value:e}");
+        let num_decimals = shortest.split_once('.').map_or(0, |(_, rest)| {
+            rest.bytes().take_while(u8::is_ascii_digit).count()
+        });
+        let scientific = format!("{value:.num_decimals$e}");
         let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
         let digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
         let num_digits = digits.len() as i32;
@@ -1802,6 +1809,8 @@ mod tests {
         assert_eq!("100", write_float_to_string(100.0));
         assert_eq!("1200000", write_float_to_string(1.2e6));
         assert_eq!("16777216", write_float_to_string(16777216.0));
+        // Not in PDFium: between 7.3320312 and 7.3320313.
+        assert_eq!("7.3320312", write_float_to_string(7.332_031_25));
         assert_eq!(
             ".000000000000000000000000000000000000000000001",
             write_float_to_string(f32::from_bits(1))

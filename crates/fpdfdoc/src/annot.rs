@@ -11,22 +11,20 @@
 //!
 //! Left out is everything that draws: `DrawAppearance`, `DrawInContext`,
 //! `GetAPForm` and `ClearCachedAP` with the cache of parsed appearance
-//! streams (they need `CPDF_Form` and the renderer), and
-//! `GenerateAPIfNeeded`, which makes an appearance stream for an annotation
-//! that has none (`CPDF_GenerateAP`, which needs fonts). The places where
-//! PDFium calls them are marked.
+//! streams, which need `CPDF_Form` and the renderer.
 //!
-//! One thing follows from that: PDFium generates the appearance when it
-//! makes a `CPDF_Annot`, and from then on gives the bounding box of the
-//! /QuadPoints as the rectangle of a text markup annotation. Here nothing
-//! is generated, and [`Annot::get_rect`] is the /Rect unless the dictionary
-//! already carries PDFium's mark of a generated appearance.
+//! As in PDFium, an annotation that has no appearance is given one when an
+//! [`Annot`] is made of it ([`crate::generate_ap`]), which changes the
+//! document. From then on [`Annot::get_rect`] of a text markup annotation
+//! is the bounding box of its /QuadPoints.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fxcrt::{ByteString, FloatRect};
-use parser::{Array, Dictionary, Document, Stream};
+use parser::{Array, Boolean, Dictionary, Document, Stream};
+
+use crate::generate_ap::generate_annot_ap;
 
 /// `pdfium::annotation_flags`: the bits of /F.
 pub mod annotation_flags {
@@ -218,25 +216,39 @@ impl std::fmt::Debug for Annot {
 
 impl Annot {
     /// `CPDF_Annot(RetainPtr<CPDF_Dictionary> dict, CPDF_Document*
-    /// document)`. The document is what PDFium generates an appearance
-    /// with, which is left out here.
-    pub fn new(dict: Rc<Dictionary>, _document: &Document) -> Self {
+    /// document)`. The document is what an appearance is generated with.
+    pub fn new(dict: Rc<Dictionary>, document: &Document) -> Self {
         let subtype = Self::string_to_annot_subtype(&dict.get_byte_string_for("Subtype"));
         let has_generated_ap = dict.get_boolean_for(PDFIUM_KEY_HAS_GENERATED_AP, false);
-        // Left out: `GenerateAPIfNeeded()`.
-        Annot {
+        let annot = Annot {
             annot_dict: dict,
             popup_annot: RefCell::new(None),
             subtype,
             is_text_markup_annotation: is_text_markup_annotation(subtype),
             open_state: Cell::new(false),
             has_generated_ap: Cell::new(has_generated_ap),
-        }
+        };
+        annot.generate_ap_if_needed(document);
+        annot
     }
 
-    /// `CPDF_Annot::ShouldGenerateAP`: whether PDFium makes an appearance
-    /// stream for the annotation. Generating it (`GenerateAPIfNeeded`) is
-    /// left out.
+    /// `CPDF_Annot::GenerateAPIfNeeded`: makes an appearance stream if
+    /// [`should_generate_ap`](Self::should_generate_ap) and there is one
+    /// for the subtype.
+    pub fn generate_ap_if_needed(&self, document: &Document) {
+        if !self.should_generate_ap()
+            || !generate_annot_ap(document, &self.annot_dict, self.subtype)
+        {
+            return;
+        }
+
+        self.annot_dict
+            .set_for(PDFIUM_KEY_HAS_GENERATED_AP, Boolean::new(true));
+        self.has_generated_ap.set(true);
+    }
+
+    /// `CPDF_Annot::ShouldGenerateAP`: whether the annotation has no
+    /// appearance and is to be drawn.
     pub fn should_generate_ap(&self) -> bool {
         // If AP dictionary exists and defines an appearance for normal mode,
         // we use the appearance defined in the existing AP dictionary.
@@ -577,7 +589,10 @@ mod tests {
         let annot = Annot::new(Rc::clone(&dict), &doc);
         assert_eq!(annot.get_rect(), FloatRect::new(2.0, 3.0, 4.0, 5.0));
         assert!(annot.should_draw_annotation());
-        assert!(annot.should_generate_ap());
+        // It is shown now, so it was given one.
+        assert!(annot.has_generated_ap.get());
+        assert!(!annot.should_generate_ap());
+        assert!(dict.get_dict_for("AP").unwrap().key_exist("N"));
 
         // Not that of another annotation.
         dict.set_for("Subtype", Name::new("Square"));

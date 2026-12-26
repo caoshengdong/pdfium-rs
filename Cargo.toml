@@ -29,6 +29,7 @@ fpdftext = { package = "pdfium-rs-fpdftext", path = "crates/fpdftext" }
 miniz_oxide = "0.8"
 zune-jpeg = "0.5"
 ttf-parser = "0.25"
+unicode-bidi = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

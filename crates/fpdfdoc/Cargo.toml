@@ -11,7 +11,11 @@ name = "fpdfdoc"
 
 [dependencies]
 fxcrt = { workspace = true }
+fxge = { workspace = true }
 parser = { workspace = true }
+font = { workspace = true }
+page = { workspace = true }
+unicode-bidi = { workspace = true }
 
 [lints]
 workspace = true
